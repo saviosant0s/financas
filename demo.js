@@ -39,7 +39,7 @@ function dadosDemo() {
   const comGasto = new Set(Object.values(d.db).flat().flatMap((c) => c.transactions.map((t) => t.date)));
   for (let i = 1; i <= 9; i++) { const x = somaDias(hoje, -i); if (!comGasto.has(x)) d.diario.push(x); }
   // Cartão, compra em 10 vezes, contas de todo mês e um cofrinho
-  const fecha = 20, vence = 28, cartao = { id: 'ctdemo1', nome: 'Cartão roxo', tipo: 'cartao', limite: 2500, fecha, vence, desde: diaHoje >= fecha ? shiftKey(k0, 1) : k0 };
+  const fecha = 20, vence = 28, cartao = { id: 'ctdemo1', nome: 'Nubank', tipo: 'cartao', limite: 2500, fecha, vence, desde: diaHoje >= fecha ? shiftKey(k0, 1) : k0 };
   d.contas = [{ id: 'ctdemo0', nome: 'Conta do banco', tipo: 'conta', saldoIni: 640 }, cartao, { id: 'ctdemo2', nome: 'Viagem para a praia', tipo: 'invest', saldoIni: 300 }];
   [1, 0].forEach((i) => (d.db[shiftKey(k0, -i)] || []).forEach((c) => { if (['Restaurantes e delivery', 'Compras'].includes(c.cat)) c.transactions.forEach((t) => { t.conta = cartao.id; }); }));
   const k1 = shiftKey(k0, -2), parcelada = (cid, desc, total, n, dd, cat, tipo) => {

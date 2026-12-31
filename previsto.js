@@ -263,13 +263,13 @@ function viewProximo() {
   if (!entra && !m.sai) return `<section class="empty"><h3>Quanto vai sobrar em ${mes}?</h3><p>Anote o que entra e o que sai todo mês. O app faz a conta.</p><div class="actions"><button class="btn btn-primary" data-act="rec-nova" data-kind="in">O que entra</button><button class="btn btn-secondary" data-act="rec-nova" data-kind="out">O que sai</button></div></section>`;
   const bloco = entra ? `<section class="sobra"><span class="lbl">${livre < 0 ? 'Vai faltar' : 'Livre'} em ${mes}</span><span class="num" style="--n:${fmt(livre).length}">${money(Math.abs(livre))}</span>${livre < 0 ? '' : paredeHTML(livre / entra)}</section>`
     : `<section class="sobra"><span class="lbl">Comprometido em ${mes}</span><span class="num" style="--n:${fmt(m.sai).length}">${money(m.sai)}</span><div class="botoes"><button class="btn" data-act="rec-nova" data-kind="in">Dizer quanto entra</button></div></section>`;
-  const linha = (at, n, small, v, cls = '') => `<button class="linha" ${at}><span class="nome">${n}${small ? `<small>${small}</small>` : ''}</span><span class="val ${cls}">${v}</span></button>`;
+  const linha = (at, n, small, v, cls = '', logo = '') => `<button class="linha" ${at}>${logo}<span class="nome">${n}${small ? `<small>${small}</small>` : ''}</span><span class="val ${cls}">${v}</span></button>`;
   const quem = (l) => { const n = l.slice(0, 3).join(', '); return esc(n + (l.length > 3 ? ` e mais ${l.length - 3}` : '')); };
   const nomes = m.recs.map((o) => o.r.desc).concat(m.fixas.map((f) => f.cat));
   const depois = [2, 3, 4, 5, 6].map((n) => contaDoMes(shiftKey(currentKey(), n), por)), max = Math.max(m.sai, ...depois.map((d) => d.sai), 1);
   return `${bloco}
     <section style="margin-top:14px">${entra ? linha(`data-act="${m.entra ? 'ir-todo-mes' : 'rec-repetir'}" data-k="${m.entra ? K : antes}"`, 'Entra', m.entra ? '' : `igual a ${mesMin(antes)}, toque para confirmar`, money(entra), 'forte') : ''}
-      ${m.faturas.map((f) => linha(`data-act="fat-ver" data-id="${esc(f.c.id)}" data-f="${K}"`, `Fatura ${esc(f.c.nome)}`, f.vence ? `vence dia ${+f.vence.slice(8)}` : '', `−${money(f.falta)}`)).join('')}
+      ${m.faturas.map((f) => linha(`data-act="fat-ver" data-id="${esc(f.c.id)}" data-f="${K}"`, `Fatura ${esc(f.c.nome)}`, f.vence ? `vence dia ${+f.vence.slice(8)}` : '', `−${money(f.falta)}`, '', logoDe(f.c, 'linha-logo'))).join('')}
       ${m.tTodo ? linha(`data-act="ir-todo-mes" data-k="${K}"`, 'Contas de todo mês', quem(nomes), `−${money(m.tTodo)}`) : ''}
       ${m.tParc ? linha('data-act="go-cartoes"', 'Parcelas fora do cartão', '', `−${money(m.tParc)}`) : ''}
       ${m.ja ? linha(`data-act="ir-extrato" data-k="${K}"`, 'Já anotado', '', `−${money(m.ja)}`) : ''}
@@ -280,7 +280,7 @@ function viewProximo() {
 function openComprometido(K) {
   const m = contaDoMes(K), linha = (n, v) => (v ? `<div class="linha"><span class="nome">${n}</span><span class="val">${money(v)}</span></div>` : '');
   openModal({ id: 'comprometido', title: `Comprometido em ${mesFalado(K)}`, width: 420, body: `<div class="abre"><div class="num">${money(m.sai)}</div></div>
-    ${m.faturas.map((f) => `<button class="linha" data-act="fat-ver" data-id="${esc(f.c.id)}" data-f="${K}"><span class="nome">Fatura ${esc(f.c.nome)}${f.parcelas ? `<small>${money(f.parcelas)} em parcelas</small>` : ''}</span><span class="val">${money(f.falta)}</span></button>`).join('')}${linha('Contas de todo mês', m.tTodo)}${linha('Parcelas fora do cartão', m.tParc)}${linha('Já anotado', m.ja)}` });
+    ${m.faturas.map((f) => `<button class="linha" data-act="fat-ver" data-id="${esc(f.c.id)}" data-f="${K}">${logoDe(f.c, 'linha-logo')}<span class="nome">Fatura ${esc(f.c.nome)}${f.parcelas ? `<small>${money(f.parcelas)} em parcelas</small>` : ''}</span><span class="val">${money(f.falta)}</span></button>`).join('')}${linha('Contas de todo mês', m.tTodo)}${linha('Parcelas fora do cartão', m.tParc)}${linha('Já anotado', m.ja)}` });
 }
 
 /* ─── Cofrinhos ────────────────────────────────────────────────────── */

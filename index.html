@@ -198,7 +198,7 @@ addEventListener('error', function (e) {
    APP
    Marca e cores: marcas.js · visual: estilo.css · tela Hoje e agenda:
    hoje.js · onde gastei, plano e fatura em PDF: dinheiro.js · cartões,
-   faturas e parcelas: cartoes.js · todo mês, mês que vem e cofrinhos:
+   faturas e parcelas: cartoes.js e bancos.js · todo mês, mês que vem e cofrinhos:
    previsto.js · tarefas e hábitos: rotina.js · primeiros passos: comeco.js
    Seções: constantes · utilitários · dados/migração · cálculos ·
            armazenamento/sincronização · autenticação · views · modais ·
@@ -358,7 +358,8 @@ function parseDateLoose(s, fallbackYear) {
     meta: { rendas: { 'YYYY-MM': [ { id, desc, val } ] }, periodos: { 'YYYY-MM': { inicio, fim } }, rulePcts: { N, D, P }, … }
   }
   Cartões, parcelas, contas de todo mês e cofrinhos só acrescentam campos (meta.esq = 2 diz que quem gravou conhece todos):
-    conta de cartão: limite, fecha, vence (dias), desde (1ª fatura cobrada aqui), ajustes: { fatura: valor que não está lançado }
+    conta de cartão: limite, fecha, vence (dias), desde (1ª fatura cobrada aqui), ajustes: { fatura: valor que não está lançado },
+    banco (lista em bancos.js, '-' = nenhum), cor (#rrggbb, só quando não é a do banco)
     lançamento: fat (fatura escolhida à mão ou da parcela), compra (id da compra parcelada), rec (id da conta de todo mês)
     transferência: fat (fatura que foi paga), cof (depósito ou retirada de cofrinho que mexe na sobra)
     meta.compras: compras parceladas · meta.recorrentes: o que entra e sai todo mês
@@ -477,6 +478,8 @@ function normalizeData(d) {
       if (num(c.limite) > 0) o.limite = round2(num(c.limite));
       ['fecha', 'vence'].forEach((x) => { if (ehDia(c[x])) o[x] = Math.round(num(c[x])); });
       if (isKey(c.desde)) o.desde = c.desde;
+      if (/^(-|[a-z0-9]{2,30})$/.test(str(c.banco))) o.banco = str(c.banco);
+      if (/^#[0-9a-f]{6}$/i.test(str(c.cor))) o.cor = str(c.cor).toLowerCase();
       const aj = Object.entries(c.ajustes || {}).filter(([k, v]) => isKey(k) && round2(num(v)));
       if (aj.length) o.ajustes = Object.fromEntries(aj.map(([k, v]) => [k, round2(num(v))]));
       return o;
@@ -1132,7 +1135,7 @@ function devolverNovos(raw, base, falta) {
     lista(l).forEach((x) => { const a = A.get(x.id); if (a && (a.val === undefined || a.val === x.val || a.desc === x.desc)) campos.forEach((c) => { if (a[c] !== undefined && x[c] === undefined) x[c] = a[c]; }); });
   };
   ['compras', 'recorrentes'].forEach((c) => { const tem = new Set(lista(m[c]).map((x) => x.id)); m[c] = lista(m[c]).concat(lista(b[c]).filter((x) => !tem.has(x.id))); });
-  passa(m.contas, b.contas, ['limite', 'fecha', 'vence', 'desde', 'ajustes']);
+  passa(m.contas, b.contas, ['limite', 'fecha', 'vence', 'desde', 'ajustes', 'banco', 'cor']);
   passa(m.transf, b.transf, ['fat', 'cof']);
   Object.keys(m.rendas || {}).forEach((k) => passa(m.rendas[k], (b.rendas || {})[k], ['rec']));
   const todos = (l) => lista(l).flatMap((c) => lista(c.transactions));
@@ -4109,6 +4112,7 @@ if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListen
 
 </script>
 <script src="dinheiro.js"></script>
+<script src="bancos.js"></script>
 <script src="cartoes.js"></script>
 <script src="previsto.js"></script>
 <script src="rotina.js"></script>

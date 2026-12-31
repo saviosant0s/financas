@@ -147,7 +147,7 @@ function viewCartoes() {
   if (!l.length) return `<section class="empty"><h3>Qual cartão você usa?</h3><p>Diga o dia que fecha e o dia que vence. O app põe cada compra na fatura certa.</p><div class="actions"><button class="btn btn-primary" data-act="cartao-novo">Novo cartão</button></div></section>`;
   const c = l.find((x) => x.id === ui.cartao) || l[0], cur = currentKey();
   const fats = faturasDo(c), aberta = faturaDe(c, todayISO()), f = fats.get(aberta);
-  const chips = l.length > 1 ? `<div class="chips" role="group" aria-label="Escolher o cartão" style="margin-bottom:12px">${l.map((x) => `<button class="chip" data-act="cartao-ver" data-id="${esc(x.id)}" aria-pressed="${x === c}">${esc(x.nome)}</button>`).join('')}</div>` : '';
+  const chips = l.length > 1 ? `<div class="chips" role="group" aria-label="Escolher o cartão" style="margin-bottom:12px">${l.map((x) => `<button class="chip" data-act="cartao-ver" data-id="${esc(x.id)}" aria-pressed="${x === c}">${logoDe(x, 'mini')}${esc(x.nome)}</button>`).join('')}</div>` : '';
   const devendo = [...fats.values()].filter((x) => x.estado === 'fechada' || x.estado === 'atrasada').sort((a, b) => a.K.localeCompare(b.K));
   const pagar = devendo.map((x) => `<button class="aviso c2" data-act="fat-pagar" data-id="${esc(c.id)}" data-f="${x.K}"><span>Fatura de ${mesFalado(x.K)}: ${money(x.falta)}, ${x.estado === 'atrasada' ? 'venceu' : 'vence'} dia ${+x.vence.slice(8)}</span><b>Pagar</b></button>`).join('');
   // As próximas: até a última parcela, e pelo menos três
@@ -166,11 +166,11 @@ function cartaoHTML(c, f, fats) {
   const editar = `<button class="icon-btn" data-act="cartao-edit" data-id="${esc(c.id)}" aria-label="Editar ${esc(c.nome)}">${icon('edit')}</button>`;
   if (!temDatas(c)) {
     const v = contaValor(c);
-    return `<section class="cartao"><div class="cartao-cab"><b>${esc(c.nome)}</b>${editar}</div><span class="lbl">${v.lbl}</span><span class="num">${money(v.val)}</span>
+    return `<section ${placaDoCartao(c)}><div class="cartao-cab">${logoDaPlaca(c)}<b>${esc(c.nome)}</b>${editar}</div><span class="lbl">${v.lbl}</span><span class="num">${money(v.val)}</span>
       <button class="btn" data-act="cartao-edit" data-id="${esc(c.id)}">Pôr o dia que fecha e vence</button></section>`;
   }
   const usado = c.limite ? limiteUsado(c, fats) : 0, livre = round2(c.limite - usado);
-  return `<section class="cartao"><div class="cartao-cab"><b>${esc(c.nome)}</b>${editar}</div>
+  return `<section ${placaDoCartao(c)}><div class="cartao-cab">${logoDaPlaca(c)}<b>${esc(c.nome)}</b>${editar}</div>
     <button class="cartao-fat" data-act="fat-ver" data-id="${esc(c.id)}" data-f="${f.K}"><span class="lbl">Fatura de ${mesFalado(f.K)}${icon('chev-r', 'i-sm')}</span><span class="num">${money(f.total)}</span><span class="sub">Fecha ${fmtDateShort(f.fecha)}, vence ${fmtDateShort(f.vence)}</span></button>
     ${c.limite ? `${paredeHTML(clamp(livre / c.limite, 0, 1))}<span class="cartao-pe"><span>${livre < 0 ? 'Passou do limite' : 'Limite livre'} <b>${money(Math.abs(livre))}</b></span><span>de ${money(c.limite)}</span></span>` : ''}</section>`;
 }
@@ -255,12 +255,44 @@ function savePagarFatura(f) {
 /* ─── Cadastro do cartão ───────────────────────────────────────────── */
 function openCartaoForm(id) {
   const c = ehCartao(id), dia = (n, l, v, ex) => `<div class="field"><label for="ca-${n}">${l}</label><input class="input" id="ca-${n}" name="${n}" type="number" inputmode="numeric" min="1" max="31" placeholder="${ex}" value="${v || ''}"></div>`;
-  openModal({ id: 'cartao', title: c ? 'Editar cartão' : 'Novo cartão', width: 440, body: `<form data-form="cartao" id="cartaoForm" data-id="${c ? esc(c.id) : ''}" autocomplete="off" novalidate>
-      <div class="field"><label for="ca-nome">Nome</label><input class="input" id="ca-nome" name="nome" maxlength="40" value="${esc(c ? c.nome : '')}" placeholder="Ex.: Nubank" ${c && !temDatas(c) ? '' : 'autofocus'}></div>
+  openModal({ id: 'cartao', title: c ? 'Editar cartão' : 'Novo cartão', width: 440, body: `<form data-form="cartao" id="cartaoForm" data-id="${c ? esc(c.id) : ''}" data-banco="${c ? esc(c.banco || '') : ''}" data-cor="${c ? esc(c.cor || '') : ''}" ${c ? '' : 'data-escolhe="1"'} autocomplete="off" novalidate>
+      <div data-placa></div>
+      <div class="field"><label for="ca-nome">Nome</label><input class="input" id="ca-nome" name="nome" data-input="cartao-nome" maxlength="40" value="${esc(c ? c.nome : '')}" placeholder="Ex.: Nubank"></div>
       <div class="row-2 keep">${dia('fecha', 'Fecha no dia', c && c.fecha, 'Ex.: 28')}${dia('vence', 'Vence no dia', c && c.vence, 'Ex.: 5')}</div>
       <div class="field"><label for="ca-lim">Limite <span class="opt">(opcional)</span></label><div class="input-wrap"><span class="prefix">R$</span><input class="input" id="ca-lim" name="limite" inputmode="decimal" placeholder="0,00" value="${c && c.limite ? moneyInput(c.limite) : ''}"></div></div>
       ${c && temDatas(c) ? '' : `<div class="field"><label for="ca-ja">Já tem na fatura aberta <span class="opt">(opcional)</span></label><div class="input-wrap"><span class="prefix">R$</span><input class="input" id="ca-ja" name="ja" inputmode="decimal" placeholder="0,00" value="${c && c.saldoIni ? moneyInput(c.saldoIni) : ''}"></div><span class="hint">Só o que ainda não está lançado aqui.</span></div>`}</form>`,
     foot: `${c ? `<button type="button" class="btn btn-danger shrink" data-act="conta-del" data-id="${esc(c.id)}" title="Excluir cartão" aria-label="Excluir cartão">${icon('trash', 'i-sm')}</button>` : ''}<button type="button" class="btn btn-ghost" data-close>Cancelar</button><button type="submit" class="btn btn-primary" form="cartaoForm">Salvar</button>` });
+  pintarPlaca();
+}
+/** Em cima do cadastro: a escolha do banco ou, com ele escolhido, o cartão como vai ficar. */
+function pintarPlaca() {
+  const f = $('#cartaoForm'), box = f && $('[data-placa]', f);
+  if (!box) return;
+  const c = { nome: f.nome.value, banco: f.dataset.banco, cor: f.dataset.cor }, id = bancoDe(c);
+  if (f.dataset.escolhe) {
+    const tile = (x) => `<button type="button" class="banco-op" data-act="banco-escolher" data-banco="${x}" data-nome="${esc(norm(`${BANCOS[x].nome} ${BANCOS[x].ap || ''}`))}" aria-pressed="${x === id}">${logoImg(x)}<span>${esc(BANCOS[x].nome)}</span></button>`;
+    const todos = f.dataset.escolhe === '2', ordem = Object.keys(BANCOS).sort((a, b) => BANCOS[a].nome.localeCompare(BANCOS[b].nome, 'pt-BR'));
+    box.innerHTML = `<div class="field"><span class="label">De qual banco?</span>${todos ? `<input class="input" type="search" name="busca" data-input="banco-busca" placeholder="Buscar" aria-label="Buscar o banco" style="margin-bottom:10px">` : ''}
+      <div class="bancos ${todos ? 'todos' : ''}">${(todos ? ordem : BANCOS_COMUNS).map(tile).join('')}${todos ? '' : `<button type="button" class="banco-op" data-act="banco-todos"><span class="banco mais-bancos">${icon('search')}</span><span>Outro</span></button>`}</div>
+      ${todos ? '<button type="button" class="link-btn" data-act="banco-escolher" data-banco="-">Não está na lista</button>' : ''}</div>`;
+    return;
+  }
+  const atual = corDoCartao(c), base = BANCOS[id] ? BANCOS[id].cor : '';
+  const cores = [[base, base ? `Cor do ${BANCOS[id].nome}` : 'Cor do app']].concat(CORES_CARTAO.filter(([x]) => x !== base));
+  box.innerHTML = `<div ${placaDoCartao(c, 'previa')}><div class="cartao-cab">${logoDaPlaca(c)}<b data-nome-placa>${esc(c.nome.trim() || 'Seu cartão')}</b></div><button type="button" class="btn" data-act="banco-trocar">${id ? 'Trocar banco' : 'Escolher banco'}</button></div>
+    <div class="cores" role="group" aria-label="Cor do cartão">${cores.map(([x, n]) => `<button type="button" data-act="cartao-cor" data-cor="${x}" aria-pressed="${(x || '') === atual}" aria-label="${esc(n)}" title="${esc(n)}" style="--h:${x || 'var(--h)'};--on-h:${x ? tintaDe(x) : 'var(--on-h)'}">${icon('check', 'i-sm')}</button>`).join('')}</div>`;
+}
+function escolherBanco(id) {
+  const f = $('#cartaoForm'), antes = BANCOS[bancoDe({ nome: f.nome.value, banco: f.dataset.banco })], n = f.nome.value.trim();
+  // O nome acompanha o banco enquanto a pessoa não escreveu o dela
+  if (BANCOS[id] && (!n || (antes && norm(n).replace(/ \d+$/, '') === norm(antes.nome)))) {
+    const usado = (x) => cartoes().some((y) => y.id !== f.dataset.id && norm(y.nome) === norm(x));
+    let nome = BANCOS[id].nome; for (let i = 2; usado(nome); i++) nome = `${BANCOS[id].nome} ${i}`;
+    f.nome.value = nome;
+  }
+  f.dataset.banco = id; f.dataset.cor = ''; delete f.dataset.escolhe;
+  pintarPlaca();
+  if (!BANCOS[id]) f.nome.focus();
 }
 function saveCartaoForm(f) {
   const nome = str(f.nome.value).slice(0, 40), id = f.dataset.id;
@@ -275,6 +307,9 @@ function saveCartaoForm(f) {
   let c = ehCartao(id);
   if (!c) { c = { id: novoId('ct'), nome, tipo: 'cartao', ext: [] }; data.contas.push(c); }
   Object.assign(c, { nome, fecha, vence });
+  const { banco, cor } = f.dataset;
+  if (banco) c.banco = banco; else delete c.banco;
+  if (cor) c.cor = cor; else delete c.cor;
   if (limite) c.limite = limite; else delete c.limite;
   if (!c.desde) c.desde = primeiraFatura(c);
   if (ja) c.ajustes = { ...(c.ajustes || {}), [faturaDe(c, todayISO())]: ja };
@@ -392,6 +427,10 @@ Object.assign(ACTIONS, {
   'go-cartoes': () => { closeAllModals(); go('cartoes'); },
   'cartao-novo': () => { closePopover(); openCartaoForm(); },
   'cartao-edit': (el) => openCartaoForm(el.dataset.id),
+  'banco-escolher': (el) => escolherBanco(el.dataset.banco),
+  'banco-todos': () => { const f = $('#cartaoForm'); f.dataset.escolhe = '2'; pintarPlaca(); f.busca.focus(); },
+  'banco-trocar': () => { $('#cartaoForm').dataset.escolhe = '1'; pintarPlaca(); },
+  'cartao-cor': (el) => { $('#cartaoForm').dataset.cor = el.dataset.cor === (BANCOS[bancoDe({ nome: $('#ca-nome').value, banco: $('#cartaoForm').dataset.banco })] || {}).cor ? '' : el.dataset.cor; pintarPlaca(); },
   'cartao-ver': (el) => { ui.cartao = el.dataset.id; ui.fatTudo = false; renderView(); },
   'fat-ver': (el) => openFatura(el.dataset.id, el.dataset.f),
   'fat-tudo': () => { ui.fatTudo = !ui.fatTudo; renderView(); },
@@ -411,6 +450,8 @@ Object.assign(FORMS, {
 });
 Object.assign(INPUTS, {
   pagamento: () => pintarPagamento(),
+  'cartao-nome': () => { const f = $('#cartaoForm'); if (!f.dataset.escolhe) pintarPlaca(); },
+  'banco-busca': (el) => { const q = norm(el.value); $$('.banco-op', $('#cartaoForm')).forEach((b) => { b.hidden = !!q && !b.dataset.nome.includes(q); }); },
   'pag-primeira': (el) => { el.dataset.mexeu = '1'; pintarPagamento(); },
   compra: () => pintarCompra()
 });
