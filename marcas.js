@@ -13,66 +13,75 @@
 (function () {
   'use strict';
 
-  /* ─── Visuais: cores chapadas, sempre um par (claro/escuro) ─────────
-     fundo/sobre: a cor da tela e o texto em cima dela.
-     c1, c2, c3:  blocos coloridos (e o texto de cada um).
-     l1..l4:      as camadas do mês (fixas, dia a dia, guardado, sobra).
-     n, d, p:     necessidade, desejo e poupança (testadas para daltonismo). */
+  /* ─── Visuais: sempre um par (claro/escuro) ─────────────────────────
+     A tela é neutra e a cor aparece em pouco lugar, para o olho saber
+     onde ir:
+     fundo, surface*:  tela, blocos neutros e trilhos.
+     folha, campo:     janelas e os campos dentro delas.
+     h:                o bloco de destaque, um por tela (e o texto dele).
+     accent:           botão principal e o que está escolhido.
+     c1, c2, c3:       bloco escuro, aviso e "feito" (e o texto de cada um).
+     l1..l4:           as camadas do mês (fixas, dia a dia, guardado, sobra).
+     n, d, p:          necessidade, desejo e poupança (testadas para daltonismo). */
   var VISUAIS = {
     castelo: {
       nome: 'Castelo',
       amostra: ['#2743E8', '#FFCF3F', '#FF6B3D', '#0C1238'],
       claro: {
-        fundo: '#2743E8', sobre: '#FFFFFF', 'sobre-2': '#D5DCFF', 'fundo-2': '#1F38CB',
-        surface: '#FFFFFF', 'surface-2': '#EEF1FF', 'surface-3': '#DCE2FF', border: '#E0E5FB', 'border-2': '#BCC6F2',
-        text: '#0C1238', 'text-2': '#454C75', 'text-3': '#5A618A',
+        fundo: '#FFFFFF', 'fundo-2': '#F3F5FB', folha: '#FFFFFF', campo: '#F0F2FA',
+        surface: '#F3F5FB', 'surface-2': '#FFFFFF', 'surface-3': '#E1E6F4', border: '#E3E7F2', 'border-2': '#BEC6E0',
+        text: '#0C1238', 'text-2': '#454C75', 'text-3': '#5F668C',
+        h: '#2743E8', 'on-h': '#FFFFFF',
         accent: '#2743E8', 'accent-2': '#1B32BC', 'accent-soft': '#E0E6FF', 'on-accent': '#FFFFFF',
-        c1: '#0C1238', on1: '#E3E8FF', c2: '#FFCF3F', on2: '#2E2200', c3: '#BFE3FF', on3: '#06243D',
+        c1: '#0C1238', on1: '#FFFFFF', c2: '#FFF0BF', on2: '#4A3500', c3: '#C6E5FF', on3: '#06243D',
         l1: '#0C1238', 'on-l1': '#E3E8FF', l2: '#FF6B3D', 'on-l2': '#2A0A00', l3: '#BFE3FF', 'on-l3': '#06243D', l4: '#FFCF3F', 'on-l4': '#2E2200',
         n: '#2743E8', 'n-soft': '#E0E6FF', 'n-ink': '#1B32BC', d: '#E8622C', 'd-soft': '#FFE4D8', 'd-ink': '#93350E', p: '#0E8F7E', 'p-soft': '#D5F1EC', 'p-ink': '#075E52',
         o: '#8A90B5', 'o-soft': '#EAECF7', 'o-ink': '#4C5380',
         pos: '#14693F', 'pos-soft': '#D9F0E3', neg: '#B3260B', 'neg-soft': '#FFE1D9', warn: '#7A4B00', 'warn-soft': '#FFF0BF', 'warn-mark': '#E0A100',
-        grid: '#E0E5FB', axis: '#BCC6F2'
+        grid: '#E3E7F2', axis: '#BEC6E0'
       },
       escuro: {
-        fundo: '#080B22', sobre: '#E3E8FF', 'sobre-2': '#B4BBE0', 'fundo-2': '#11163A',
-        surface: '#141A42', 'surface-2': '#1D2454', 'surface-3': '#283069', border: '#252D60', 'border-2': '#3F4A89',
-        text: '#EDF0FF', 'text-2': '#B4BBE0', 'text-3': '#9AA2CC',
-        accent: '#93A6FF', 'accent-2': '#AEBCFF', 'accent-soft': '#232C6B', 'on-accent': '#0A0F33',
-        c1: '#2A3796', on1: '#E9EDFF', c2: '#F5C633', on2: '#2B2000', 'c2-noite': '#252D66', 'on2-noite': '#FFDF85', c3: '#103A59', on3: '#BFE3FF',
+        fundo: '#0A0D1C', 'fundo-2': '#11152A', folha: '#151A33', campo: '#232A4D',
+        surface: '#161B34', 'surface-2': '#222849', 'surface-3': '#2D3560', border: '#252C4E', 'border-2': '#46507F',
+        text: '#EDF0FF', 'text-2': '#B9C0E2', 'text-3': '#9CA4CB',
+        h: '#2C46E0', 'on-h': '#FFFFFF',
+        accent: '#93A6FF', 'accent-2': '#AEBCFF', 'accent-soft': '#262F68', 'on-accent': '#0A0F33',
+        c1: '#EDF0FF', on1: '#0C1238', c2: '#40330D', on2: '#FFE08A', c3: '#1C4C73', on3: '#D6ECFF',
         l1: '#2A3796', 'on-l1': '#E9EDFF', l2: '#E0693A', 'on-l2': '#1F0800', l3: '#8CC4EA', 'on-l3': '#06243D', l4: '#F2C230', 'on-l4': '#2E2200',
         n: '#5C7CFA', 'n-soft': '#222C6E', 'n-ink': '#B3C1FF', d: '#E0693A', 'd-soft': '#4A2415', 'd-ink': '#FFB999', p: '#1FA08F', 'p-soft': '#0F3F3E', 'p-ink': '#8FE3D6',
         o: '#7C84B0', 'o-soft': '#262D5C', 'o-ink': '#BFC5E6',
         pos: '#6FD694', 'pos-soft': '#123D2E', neg: '#FF9A80', 'neg-soft': '#4A1F1A', warn: '#FFD36B', 'warn-soft': '#40330D', 'warn-mark': '#E0A100',
-        grid: '#252D60', axis: '#3F4A89'
+        grid: '#252C4E', axis: '#46507F'
       }
     },
     goiaba: {
       nome: 'Goiaba',
-      amostra: ['#FFC2CF', '#CF1546', '#FFD84D', '#43091F'],
+      amostra: ['#FFC2CF', '#CA1243', '#FFD84D', '#43091F'],
       claro: {
-        fundo: '#FFC2CF', sobre: '#43091F', 'sobre-2': '#7A2F48', 'fundo-2': '#FFAFC0',
-        surface: '#FFFFFF', 'surface-2': '#FFF0F3', 'surface-3': '#FFDFE6', border: '#F9DCE3', 'border-2': '#EBB6C4',
-        text: '#2E0616', 'text-2': '#6B3B4C', 'text-3': '#865467',
+        fundo: '#FFFFFF', 'fundo-2': '#F8F3F5', folha: '#FFFFFF', campo: '#F6F0F2',
+        surface: '#F8F3F5', 'surface-2': '#FFFFFF', 'surface-3': '#EBE0E4', border: '#EDE3E7', 'border-2': '#D1BCC5',
+        text: '#2B0F1A', 'text-2': '#5E3F4B', 'text-3': '#7A5966',
+        h: '#FFC2CF', 'on-h': '#43091F',
         accent: '#CA1243', 'accent-2': '#A80F37', 'accent-soft': '#FFE1E8', 'on-accent': '#FFFFFF',
-        c1: '#43091F', on1: '#FFE3EA', c2: '#FFD84D', on2: '#3B2A00', c3: '#CFE3A1', on3: '#22330A',
+        c1: '#43091F', on1: '#FFFFFF', c2: '#FFEFB8', on2: '#4A3500', c3: '#D6E8AE', on3: '#22330A',
         l1: '#43091F', 'on-l1': '#FFE3EA', l2: '#CF1546', 'on-l2': '#FFFFFF', l3: '#CFE3A1', 'on-l3': '#22330A', l4: '#FFD84D', 'on-l4': '#3B2A00',
         n: '#6B3FA0', 'n-soft': '#EEE4FA', 'n-ink': '#532B85', d: '#E8315F', 'd-soft': '#FFE1E8', 'd-ink': '#A80F37', p: '#0B8FA8', 'p-soft': '#D7F0F5', 'p-ink': '#075E70',
         o: '#A98695', 'o-soft': '#F6E9EE', 'o-ink': '#6B3B4C',
         pos: '#1B6B3A', 'pos-soft': '#DDF0DC', neg: '#B3260B', 'neg-soft': '#FFE0D6', warn: '#7A4B00', 'warn-soft': '#FFEFB8', 'warn-mark': '#E0A100',
-        grid: '#F9DCE3', axis: '#EBB6C4'
+        grid: '#EDE3E7', axis: '#D1BCC5'
       },
       escuro: {
-        fundo: '#1B0810', sobre: '#FFE3EA', 'sobre-2': '#D9AEBC', 'fundo-2': '#2A0F1A',
-        surface: '#2D111D', 'surface-2': '#3A1826', 'surface-3': '#4A2131', border: '#43202E', 'border-2': '#6B3B4C',
-        text: '#FFEAF0', 'text-2': '#D9AEBC', 'text-3': '#C096A5',
+        fundo: '#140B0F', 'fundo-2': '#1D1116', folha: '#23161C', campo: '#35232C',
+        surface: '#23161C', 'surface-2': '#33222A', 'surface-3': '#432E38', border: '#38262F', 'border-2': '#664A57',
+        text: '#FFEDF2', 'text-2': '#D9B9C4', 'text-3': '#BF9CA9',
+        h: '#7A1A3E', 'on-h': '#FFEAF0',
         accent: '#FF7A99', 'accent-2': '#FF97AF', 'accent-soft': '#4A1A2B', 'on-accent': '#2E0616',
-        c1: '#6E1636', on1: '#FFE3EA', c2: '#FFD84D', on2: '#33250A', 'c2-noite': '#4B1D33', 'on2-noite': '#FFE08A', c3: '#2C3D12', on3: '#D5EBA6',
+        c1: '#FFE3EA', on1: '#43091F', c2: '#4A390C', on2: '#FFE08A', c3: '#3B5119', on3: '#E3F3BF',
         l1: '#6E1636', 'on-l1': '#FFE3EA', l2: '#D42F5A', 'on-l2': '#FFFFFF', l3: '#A9C46C', 'on-l3': '#1B2A05', l4: '#F5C93A', 'on-l4': '#3B2A00',
         n: '#9B72D6', 'n-soft': '#3B2452', 'n-ink': '#D3B8F5', d: '#EC4C76', 'd-soft': '#521A2C', 'd-ink': '#FFAFC0', p: '#1E9DB5', 'p-soft': '#143F49', 'p-ink': '#9BE0EE',
         o: '#A98695', 'o-soft': '#452733', 'o-ink': '#DDBFCA',
         pos: '#6FD694', 'pos-soft': '#1E3D28', neg: '#FF9A80', 'neg-soft': '#55211A', warn: '#FFD36B', 'warn-soft': '#4A390C', 'warn-mark': '#E0A100',
-        grid: '#43202E', axis: '#6B3B4C'
+        grid: '#38262F', axis: '#664A57'
       }
     }
   };
@@ -190,7 +199,7 @@
       meta.content = p.fundo;
       var ico = document.querySelector('link[rel="icon"]');
       if (!ico) { ico = document.createElement('link'); ico.rel = 'icon'; document.head.appendChild(ico); }
-      ico.href = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="' + claro.fundo + '"/>' + logo(claro) + '</svg>');
+      ico.href = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 52 52"><rect width="52" height="52" rx="10" fill="' + claro.h + '"/>' + logo(claro) + '</svg>');
       document.querySelectorAll('[data-logo]').forEach(function (el) { el.innerHTML = '<svg viewBox="4 5 44 43" aria-hidden="true">' + logo(p) + '</svg>'; });
       document.querySelectorAll('[data-marca-txt]').forEach(function (el) { el.textContent = m[el.dataset.marcaTxt] || ''; });
       document.querySelectorAll('[data-autor]').forEach(function (el) { el.textContent = m.autor; el.href = m.autorUrl; });

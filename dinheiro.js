@@ -1,7 +1,7 @@
 'use strict';
 /* =====================================================================
-   DINHEIRO — tela Hoje (camadas do mês e registro do dia), raio-x dos
-   gastos, plano do próximo mês e leitura de fatura em PDF sem IA.
+   DINHEIRO — o mês em camadas, contas fixas com vencimento, onde o
+   dinheiro foi, plano do próximo mês e leitura de fatura em PDF sem IA.
    Usa as funções e o estado do index.html (scripts no mesmo escopo).
    ===================================================================== */
 
@@ -12,32 +12,12 @@ const somaDias = (iso, n) => { const d = isoToDate(iso); d.setDate(d.getDate() +
 const segundaDe = (iso) => somaDias(iso, -((isoToDate(iso).getDay() + 6) % 7));
 const semanaDe = (iso) => { const s = segundaDe(iso); return Array.from({ length: 7 }, (_, i) => somaDias(s, i)); };
 const DIAS_CURTOS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
-const valorCurto = (v) => (v >= 1000 ? (v / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : String(Math.round(v)));
-
-/** Gasto do dia a dia por data (sem contas fixas, poupança e transferências). */
-function gastosPorDia(de, ate) {
-  const out = {};
-  Object.keys(data.db).forEach((k) => cats(k).forEach((c) => {
-    if (c.fixa || c.tipo === 'P' || isNeutral(c.tipo)) return;
-    c.transactions.forEach((t) => { if (t.date >= de && t.date <= ate) out[t.date] = round2((out[t.date] || 0) + t.val); });
-  }));
-  return out;
-}
 /** Dias com alguma coisa anotada: qualquer lançamento ou "não gastei nada". */
 function diasAnotados() {
   const dias = new Set(data.diario);
   Object.values(data.db).forEach((l) => l.forEach((c) => c.transactions.forEach((t) => { if (t.date) dias.add(t.date); })));
   return dias;
 }
-/** Quantos dias seguidos com registro (hoje ainda em aberto não quebra a sequência). */
-function sequenciaDias() {
-  const dias = diasAnotados();
-  let d = todayISO(), n = 0;
-  if (!dias.has(d)) d = somaDias(d, -1);
-  while (dias.has(d) && n < 1000) { n++; d = somaDias(d, -1); }
-  return n;
-}
-
 /* ─── O mês em camadas ─────────────────────────────────────────────── */
 function camadasDoMes(k) {
   const s = stats(k), f = monthForecast(k);
@@ -49,49 +29,74 @@ function camadasDoMes(k) {
   return { s, aPagar, fixas, guardado, dia, livre: round2(s.renda - fixas - dia - guardado) };
 }
 function muroHTML(c) {
-  const passou = c.s.renda > 0 && c.livre < 0 ? -c.livre : 0;
-  const camada = (cls, act, nome, sub, val) => `<button class="camada ${cls}" data-act="${act}" style="--peso:${Math.max(val, 1).toFixed(0)}"><span>${nome}${sub ? `<small>${sub}</small>` : ''}</span><b>${money(val)}</b></button>`;
+  const camada = (cls, act, nome, val) => `<button class="camada ${cls}" data-act="${act}" style="--peso:${Math.max(val, 1).toFixed(0)}"><span>${nome}</span><b>${money(val)}</b></button>`;
   const l = [];
-  if (passou) l.push(camada('passou', 'ver-plano', 'Passou do que entrou', '', passou));
-  else if (c.livre > 0) l.push(camada('l4', 'go-budget', 'Livre', '', c.livre));
-  if (c.guardado > 0) l.push(camada('l3', 'go-goals', 'Guardado', '', c.guardado));
-  if (c.dia > 0) l.push(camada('l2', 'go-raiox', 'Dia a dia', '', c.dia));
-  if (c.fixas > 0) l.push(camada('l1', 'go-budget', 'Contas fixas', c.aPagar > 0 ? `${money(c.aPagar)} ainda vão sair` : '', c.fixas));
-  if (!l.length) return `<div class="muro"><button class="camada vazia" data-act="open-income">Cada real que entra e sai vira uma camada aqui</button></div>`;
-  return `<div class="muro">${l.join('')}</div>`;
+  if (c.s.renda > 0 && c.livre < 0) l.push(camada('passou', 'ver-plano', 'Passou', -c.livre));
+  else if (c.livre > 0) l.push(camada('l4', 'go-budget', 'Sobra', c.livre));
+  if (c.guardado > 0) l.push(camada('l3', 'go-goals', 'Guardado', c.guardado));
+  if (c.dia > 0) l.push(camada('l2', 'go-raiox', 'Dia a dia', c.dia));
+  if (c.fixas > 0) l.push(camada('l1', 'go-budget', 'Contas fixas', c.fixas));
+  return l.length ? `<div class="muro">${l.join('')}</div>` : '';
 }
-function aberturaHTML(k) {
-  const c = camadasDoMes(k), s = c.s, atual = k === currentKey(), futuro = k > currentKey();
-  const nome = fbUser && fbUser.displayName ? fbUser.displayName.trim().split(/\s+/)[0] : '';
-  const h = new Date().getHours();
-  const oi = atual ? `${h < 5 ? 'Boa noite' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'}${nome ? ', ' + esc(nome) : ''}` : monthLabel(k);
-  let pre, val, sub, acao = '';
-  if (!s.renda) {
-    pre = futuro ? 'Já previstos' : 'Já saíram'; val = futuro ? c.fixas + c.dia : s.spent;
-    sub = `Diga quanto entra em ${monthName(k).toLowerCase()} para ver quanto você pode gastar por dia.`;
-    acao = `<button class="btn btn-primary" data-act="open-income">${icon('plus')}Cadastrar o que entra</button>`;
-  } else if (c.livre < 0) {
-    pre = 'Passou do que entrou'; val = -c.livre;
-    sub = `Entraram ${money(s.renda)} e ${atual || futuro ? 'a conta já chega a' : 'saíram'} ${money(s.renda - c.livre)}.`;
-    acao = `<button class="btn btn-primary" data-act="ver-plano">Montar um plano para voltar ao verde</button>`;
-  } else {
-    val = c.livre;
-    if (atual) {
-      const falta = daysInKey(k) - new Date().getDate() + 1;
-      pre = 'Você ainda tem';
-      sub = falta > 1 ? `Dá <b>${money(c.livre / falta)} por dia</b> até o dia ${daysInKey(k)}${c.aPagar ? ', já separando as contas fixas que faltam pagar' : ''}.` : `Hoje é o último dia de ${monthName(k).toLowerCase()}.`;
-    } else { pre = futuro ? 'Devem sobrar' : 'Sobraram'; sub = `Entraram ${money(s.renda)} em ${monthName(k).toLowerCase()}.`; if (futuro) sub = `Contando ${money(s.renda)} de entradas.`; }
-  }
-  return `<section class="abre no-fundo"><div class="abre-txt">
-      <p class="abre-oi">${oi}</p>
-      <p class="abre-num"><span class="pre">${pre}</span>${money(val)}</p>
-      <p class="abre-sub">${sub}</p>
-      ${acao ? `<div class="abre-acoes no-fundo">${acao}</div>` : ''}
-    </div>${muroHTML(c)}</section>`;
+/** A conta do mês: o que entrou e em que camadas foi parar. */
+function openMes() {
+  const k = ui.month, c = camadasDoMes(k);
+  openModal({ id: 'mes', title: `A conta de ${esc(monthName(k).toLowerCase())}`, width: 440,
+    body: `<button class="linha" data-act="open-income"><span class="nome">Entrou</span><span class="val forte">${money(c.s.renda)}</span>${icon('chev-r', 'i-sm')}</button>
+      ${muroHTML(c) || '<p class="hint" style="padding:16px 0">Ainda não saiu nada neste mês.</p>'}
+      ${c.aPagar ? `<p class="hint" style="margin-top:12px">Nas contas fixas, ${money(c.aPagar)} ainda vão sair.</p>` : ''}` });
 }
 
-/* ─── Quanto saiu hoje? ────────────────────────────────────────────── */
-let diaCat = '';     // categoria escolhida no toque (vazia = adivinhar pela descrição)
+/* ─── Contas fixas: vencimento e pagamento ─────────────────────────── */
+/** Dia em que a conta vence: o que a pessoa disse ou o do último pagamento. */
+function diaVence(c, k) {
+  if (c.dia) return c.dia;
+  for (let i = 1; i <= 3; i++) {
+    const a = findCatByName(shiftKey(k, -i), c.cat);
+    if (a && a.dia) return a.dia;
+    const t = a && a.transactions.filter((x) => x.date).sort((x, y) => y.date.localeCompare(x.date))[0];
+    if (t) return +t.date.slice(8);
+  }
+  return 0;
+}
+/** Contas fixas do mês. Mês que ainda não foi planejado mostra as do último, só para ver. */
+function contasFixas(k) {
+  const previa = !cats(k).length && k > currentKey(), de = previa ? findSourceMonth(k) || k : k;
+  return cats(de).filter((c) => c.fixa && c.tipo !== 'P' && !isNeutral(c.tipo)).map((c) => {
+    const pago = previa ? 0 : txTotal(c), dia = diaVence(c, k);
+    return {
+      id: c.id, cat: c.cat, previa, pago, dia, plan: c.plan,
+      ok: !previa && (c.done || (c.plan != null ? pago >= c.plan - 0.004 : pago > 0)),
+      falta: c.plan != null ? Math.max(round2(c.plan - pago), 0) : 0,
+      vence: dia ? `${k}-${pad2(Math.min(dia, daysInKey(k)))}` : ''
+    };
+  });
+}
+function contaFixaHTML(f, extra = '') {
+  return `<div class="tarefa ${f.ok ? 'feita' : ''}"><button class="quadro" data-act="conta-pagar" data-id="${f.id}" aria-pressed="${f.ok}" ${f.previa ? 'disabled' : ''} aria-label="${f.ok ? 'Desmarcar' : 'Marcar como paga'}: ${esc(f.cat)}"><i>${icon('check')}</i></button>
+    <button class="txt" ${f.previa ? 'disabled' : `data-act="cat-tx" data-id="${f.id}"`}>${esc(f.cat)}</button>
+    <span class="lado ${extra ? 'atraso' : 'valor'}">${extra ? extra + ', ' : ''}${f.plan != null || f.pago ? money(f.ok ? f.pago || f.plan : f.falta) : 'pôr valor'}</span></div>`;
+}
+/** Marcou como paga: o gasto entra sozinho no mês. Desmarcou: ele sai. */
+function pagarConta(id, dia) {
+  const k = ui.month, c = findCat(k, id);
+  if (!c) return;
+  const f = contasFixas(k).find((x) => x.id === id), snap = snapshot();
+  if (f && f.ok) {
+    c.done = false; c.transactions = c.transactions.filter((t) => !t.pg);
+    save(); renderAll();
+    if (contasFixas(k).find((x) => x.id === id).ok) openCatTx(id);      // o pagamento foi lançado à mão: a pessoa decide o que apagar
+    return;
+  }
+  if (c.plan == null) { openCatModal(id); return; }
+  const falta = round2(c.plan - txTotal(c)), h = todayISO();
+  if (falta > 0) c.transactions.push({ id: newId(), desc: c.cat, val: falta, date: isISO(dia) && dia.slice(0, 7) === k && dia <= h ? dia : defaultDateFor(k), pg: true });
+  c.done = true;
+  save(); renderAll();
+  undoToast(`${c.cat} paga: ${fmt(c.plan)}`, snap);
+}
+
+/* ─── Categorias mais usadas no dia a dia ──────────────────────────── */
 const CATS_DIA = [['Restaurantes e delivery', 'D'], ['Mercado', 'N'], ['Transporte', 'N'], ['Compras', 'D'], ['Lazer', 'D']];
 function catsDoDia() {
   const uso = new Map();
@@ -104,65 +109,8 @@ function catsDoDia() {
   CATS_DIA.forEach(([n]) => { if (!uso.has(norm(n))) nomes.push(n); });
   return nomes.slice(0, 5);
 }
-function diaChipsHTML(desc) {
-  const g = !diaCat && str(desc).length >= 2 ? guessCategory(desc) : null;
-  const sel = diaCat || (g ? g.cat : '');
-  const nomes = catsDoDia();
-  if (sel && !nomes.some((n) => norm(n) === norm(sel))) nomes.unshift(sel);
-  return nomes.map((n) => `<button type="button" class="chip" data-act="dia-cat" data-name="${esc(n)}" aria-pressed="${norm(n) === norm(sel)}">${esc(n)}</button>`).join('');
-}
-function diaHTML() {
-  const hoje = todayISO(), dias = semanaDe(hoje), g = gastosPorDia(dias[0], dias[6]);
-  const anotados = diasAnotados();
-  const max = Math.max(...dias.map((d) => g[d] || 0), 1);
-  const cols = dias.map((d, i) => {
-    const v = g[d] || 0, futuro = d > hoje, zero = data.diario.includes(d), vazio = !futuro && !v && !anotados.has(d);
-    const nome = `${DIAS_CURTOS[i]}, ${fmtDateShort(d)}: ${v ? fmt(v) : zero ? 'não gastei nada' : futuro ? 'ainda não chegou' : vazio ? 'nada anotado' : 'só contas fixas'}`;
-    return `<button type="button" class="d ${futuro ? 'futuro' : ''} ${vazio ? 'vazio' : ''} ${d === hoje ? 'hoje' : ''}" data-act="dia-abrir" data-d="${d}" ${futuro ? 'disabled' : ''} title="${esc(nome)}" aria-label="${esc(nome)}">
-      <span class="col">${v ? `<em class="money">${valorCurto(v)}</em>` : zero ? icon('check', 'i-sm') : ''}<i style="height:${v ? Math.max(Math.round((v / max) * 76), 5) : 0}px"></i></span><span class="rot">${DIAS_CURTOS[i]}</span></button>`;
-  }).join('');
-  const seq = sequenciaDias(), total = sum(dias, (d) => g[d] || 0), feito = data.diario.includes(hoje), gastouHoje = g[hoje] || 0;
-  return `<section class="bloco c2 dia section">
-    <form class="dia-form" data-form="dia" autocomplete="off" novalidate>
-      <h2>${gastouHoje ? `Hoje já saíram ${money(gastouHoje)}. Teve mais?` : 'Quanto saiu hoje?'}</h2>
-      <label class="dia-val"><span>R$</span><input name="val" inputmode="decimal" placeholder="0,00" aria-label="Valor gasto hoje" enterkeyhint="next"></label>
-      <div class="dia-que"><input name="desc" maxlength="120" placeholder="Com o quê? Ex.: almoço, 99" aria-label="Com o que foi" data-input="dia-desc" enterkeyhint="done"><button class="btn btn-primary" type="submit">Anotar</button></div>
-      <div class="chips" id="diaChips">${diaChipsHTML('')}</div>
-    </form>
-    <div>
-      <div class="semana-leg"><span>Dia a dia desta semana</span><b>${money(total)}</b></div>
-      <div class="semana">${cols}</div>
-      <div class="dia-pe" style="margin-top:12px"><span>${seq > 1 ? `<b>${seq} dias seguidos</b> anotando` : seq === 1 ? 'Primeiro dia anotado. Amanhã tem mais.' : 'Anote hoje e comece uma sequência'}</span>
-        ${gastouHoje ? '' : `<button type="button" class="btn btn-secondary btn-sm" data-act="dia-zero" aria-pressed="${feito}">${feito ? 'Desfazer: dia sem gasto' : 'Hoje não gastei nada'}</button>`}</div>
-    </div></section>`;
-}
-function saveDia(f) {
-  const val = parseMoney(f.val.value);
-  if (!(val > 0)) { const box = f.val.closest('.dia-val'); box.classList.add('invalid'); f.val.focus(); f.val.addEventListener('input', () => box.classList.remove('invalid'), { once: true }); toast('Digite quanto saiu', 'error'); return; }
-  const k = currentKey(), desc = str(f.desc.value);
-  const g = desc ? guessCategory(desc) : null;
-  const nome = diaCat || (g ? g.cat : 'Dia a dia');
-  let c = findCatByName(k, nome);
-  if (!c) {
-    const known = knownCategories().find((x) => norm(x.name) === norm(nome));
-    const pronto = CATS_DIA.find(([n]) => norm(n) === norm(nome));
-    c = { id: newId(), cat: nome, plan: null, banco: '', tipo: (known && known.tipo) || (g && !diaCat && g.tipo) || (pronto ? pronto[1] : inferTipo(nome) || 'D'), done: false, fixa: false, transactions: [] };
-    catsMut(k).push(c);
-  }
-  const snap = snapshot();
-  c.transactions.push({ id: newId(), desc, val, date: todayISO() });
-  data.diario = data.diario.filter((d) => d !== todayISO());
-  diaCat = '';
-  save(); renderAll();
-  const m = camadasDoMes(k), falta = daysInKey(k) - new Date().getDate() + 1, sp = txTotal(c);
-  let msg = `${fmt(val)} em ${c.cat}.`;
-  if (c.plan != null && c.tipo !== 'P' && sp > c.plan) msg += ` O limite da categoria estourou em ${fmt(sp - c.plan)}.`;
-  else if (c.plan > 0 && c.tipo !== 'P') msg += ` Restam ${fmt(c.plan - sp)} do limite.`;
-  else if (m.s.renda && m.livre > 0) msg += ` Você ainda tem ${fmt(m.livre)}${falta > 1 ? `, ou ${fmt(m.livre / falta)} por dia` : ''}.`;
-  toast(msg, c.plan != null && sp > c.plan ? 'warn' : 'success', { label: 'Desfazer', fn: () => { data = deserialize(JSON.parse(snap)); const cc = findCatByName(k, nome); if (cc && !cc.transactions.length && cc.plan == null) data.db[k] = cats(k).filter((x) => x !== cc); save(); renderAll(); } });
-}
 
-/* ─── Raio-x: para onde o dinheiro foi ─────────────────────────────── */
+/* ─── Onde gastei: para onde o dinheiro foi ─────────────────────────────── */
 /* Lojas e apps que aparecem com vários nomes na fatura */
 const LUGARES = [
   [/\bi\s?food\b|\bifd\b/, 'iFood'], [/\b99\s*food\b/, '99Food'], [/\b99\s*(app|pop|taxi|tecnologia|corrida|moto)?\b(?![.,\d])/, '99'],
@@ -176,6 +124,17 @@ function lugarDe(t) {
   const mk = merchantKey(t.desc || '');
   if (mk.length >= 3) return { id: mk, nome: mk.replace(/(^|\s)\S/g, (x) => x.toUpperCase()).replace(/ (D[aeo]s?|E|Em|N[ao]) /g, (x) => x.toLowerCase()) };
   return { id: 'cat:' + norm(t.cat), nome: t.cat, semNome: true };
+}
+/** Nome para mostrar: "IFD*IFOOD CLUB" vira iFood e "DROGARIA SAO JORGE" perde o grito. */
+function nomeTx(t) {
+  const d = str(t.desc);
+  if (!d) return t.cat;
+  const n = norm(d).replace(/[*_]/g, ' ');
+  if (d === d.toUpperCase() && /[A-Z]{3}/.test(d)) {
+    for (const [re, nome] of LUGARES) if (re.test(n)) return nome;
+    return d.toLowerCase().replace(/[*_]+/g, ' ').replace(/(^|\s)\S/g, (x) => x.toUpperCase()).replace(/ (D[aeo]s?|E|Em|N[ao]) /g, (x) => x.toLowerCase());
+  }
+  return d;
 }
 /** Soma o dia a dia do mês por lugar ou por categoria. */
 function raioX(k, modo) {
@@ -193,42 +152,29 @@ function raioX(k, modo) {
   });
   return { total: round2(total), fixas: round2(fixas), lista: [...m.values()].sort((a, b) => b.val - a.val) };
 }
+const lugarHTML = (e, max) => `<button class="lugar" data-act="rx-abrir" data-id="${esc(e.id)}"><span class="nome">${esc(e.nome)}</span><span class="val">${money(e.val)}</span><span class="bar"><span class="bar-fill" style="width:${((e.val / max) * 100).toFixed(1)}%"></span></span></button>`;
 function viewRaioX() {
-  const k = ui.month, modo = ui.rxModo || 'lugar', r = raioX(k, modo);
-  const antes = shiftKey(k, -1), ra = raioX(antes, modo), temAntes = ra.total > 0;
+  const k = ui.month, mes = esc(monthName(k).toLowerCase()), modo = ui.rxModo || 'lugar', r = raioX(k, modo);
   if (!r.lista.length) {
-    return `<section class="card empty"><h3>Ainda não dá para ver nada em ${esc(monthName(k).toLowerCase())}</h3><p>Anote seus gastos ou jogue a fatura do cartão aqui. O app soma tudo por lugar e mostra onde está pesando.</p><div class="actions"><button class="btn btn-primary" data-act="open-import" data-tab="pdf">${icon('upload')}Importar a fatura</button><button class="btn btn-secondary" data-act="quick">Anotar um gasto</button></div></section>${planoHTML(k)}`;
+    return `<section class="empty"><h3>Para onde foi o dinheiro de ${mes}?</h3><p>Jogue a fatura do cartão aqui e veja quanto foi para delivery, 99, mercado…</p><div class="actions"><button class="btn btn-primary" data-act="open-import" data-tab="pdf">Escolher a fatura</button><button class="btn btn-secondary" data-act="gastei">Anotar um gasto</button></div></section>`;
   }
-  const top = r.lista[0], max = top.val;
-  const ant = (id) => { const e = ra.lista.find((x) => x.id === id); return e ? e.val : 0; };
-  const atual = k === currentKey(), dAnt = ant(top.id);
-  const manchete = `<h2 class="manchete">${esc(top.nome)} levou ${money(top.val)} ${atual ? 'até agora' : 'em ' + monthName(k).toLowerCase()}
-    <small>É ${fmtPct((top.val / r.total) * 100)} do seu dia a dia${top.n > 1 ? `: ${top.n} compras de ${money(top.val / top.n)} em média` : ''}.${temAntes ? (dAnt ? ` Em ${monthName(antes).toLowerCase()} foram ${money(dAnt)}.` : ` Em ${monthName(antes).toLowerCase()} não apareceu.`) : ''}</small></h2>`;
   const seg = (v, l) => `<button type="button" data-act="rx-modo" data-value="${v}" aria-pressed="${modo === v}">${l}</button>`;
-  const linhas = r.lista.slice(0, ui.rxTudo ? 60 : 8).map((e) => {
-    const a = ant(e.id), d = e.val - a;
-    const cmp = !temAntes ? '' : !a ? `<span>novo neste mês</span>` : Math.abs(d) < 1 ? `<span>igual a ${esc(monthShortName(antes).toLowerCase())}</span>` : `<span class="${d > 0 ? 'subiu' : 'caiu'}">${money(Math.abs(d))} a ${d > 0 ? 'mais' : 'menos'} que ${esc(monthShortName(antes).toLowerCase())}</span>`;
-    return `<div class="lugar"><button class="rank-item" data-act="rx-abrir" data-id="${esc(e.id)}" style="display:block"><span class="lugar-top"><span class="lugar-nome">${esc(e.nome)}</span><span class="lugar-val">${money(e.val)}</span>
-      <span class="lugar-meta"><span>${plural(e.n, 'compra', 'compras')}${e.n > 1 ? `, <b>${money(e.val / e.n)}</b> cada` : ''}, ${fmtPct((e.val / r.total) * 100)} do total</span>${cmp}</span></span>
-      <span class="bar" style="display:block"><span class="bar-fill ${bucketOf(e.tipo)}" style="display:block;width:${(e.val / max) * 100}%"></span></span></button></div>`;
-  }).join('');
-  const resto = r.lista.length - 8;
-  return `${manchete}
-    <div class="toolbar" style="margin-top:0"><div class="seg" role="group" aria-label="Agrupar gastos">${seg('lugar', 'Por lugar')}${seg('cat', 'Por categoria')}</div></div>
-    <div class="grid-2" style="align-items:start">
-      <section class="card card-pad"><div class="card-head"><div><div class="card-title">Dia a dia: ${money(r.total)}</div><div class="card-sub">${r.fixas ? `Contas fixas (${money(r.fixas)}) ficam fora desta lista.` : 'Marque aluguel, internet e afins como fixas no orçamento para tirar daqui.'}</div></div></div>
-        ${linhas}
-        ${resto > 0 ? `<button class="btn btn-secondary btn-block" style="margin-top:14px" data-act="rx-tudo">${ui.rxTudo ? 'Mostrar menos' : `Ver mais ${resto}`}</button>` : ''}
-        <div class="chips" style="margin-top:16px;font-size:14px;color:var(--text-2)">${['N', 'D'].map((b) => `<span style="display:inline-flex;gap:6px;align-items:center;margin-right:8px"><i class="dot dot-${b}"></i>${TIPOS[b].label}</span>`).join('')}<span style="display:inline-flex;gap:6px;align-items:center"><i class="dot dot-O"></i>Sem tipo</span></div>
-      </section>
-      ${planoHTML(k)}
-    </div>`;
+  const N = 6, resto = r.lista.length - N;
+  return `<div class="abre"><div class="lbl">Dia a dia de ${mes}</div><div class="num">${money(r.total)}</div></div>
+    <div class="toolbar"><div class="seg" role="group" aria-label="Agrupar gastos">${seg('lugar', 'Lugares')}${seg('cat', 'Categorias')}</div></div>
+    <div>${r.lista.slice(0, ui.rxTudo ? 60 : N).map((e) => lugarHTML(e, r.lista[0].val)).join('')}</div>
+    ${resto > 0 ? `<button class="link-btn" data-act="rx-tudo">${ui.rxTudo ? 'Ver menos' : `Ver mais ${resto}`}</button>` : ''}
+    ${planoChamadaHTML(k)}
+    ${combinadoHTML(k)}`;
 }
 function abrirLugar(id) {
-  const e = raioX(ui.month, ui.rxModo || 'lugar').lista.find((x) => x.id === id);
+  const k = ui.month, modo = ui.rxModo || 'lugar', e = raioX(k, modo).lista.find((x) => x.id === id);
   if (!e) return;
-  openModal({ id: 'lugar', title: esc(e.nome), sub: `${plural(e.n, 'compra', 'compras')} somando ${fmt(e.val)} em ${monthName(ui.month).toLowerCase()}`, width: 520,
-    body: sortTxRecent(e.txs).map((t) => txRowHTML(t, ui.month, { showDate: true })).join('') });
+  const antes = shiftKey(k, -1), ra = raioX(antes, modo), a = ra.lista.find((x) => x.id === id), d = a ? round2(e.val - a.val) : 0;
+  const cmp = !ra.total ? '' : !a ? `Não apareceu em ${monthName(antes).toLowerCase()}` : Math.abs(d) < 1 ? `Igual a ${monthName(antes).toLowerCase()}` : `${fmt(Math.abs(d))} a ${d > 0 ? 'mais' : 'menos'} que em ${monthName(antes).toLowerCase()}`;
+  openModal({ id: 'lugar', title: esc(e.nome), sub: cmp ? fixo(cmp) : '', width: 480,
+    body: `<div class="duo" style="margin-bottom:10px"><div><span>${plural(e.n, 'compra', 'compras')}</span><b>${money(e.val)}</b></div><div><span>Cada uma</span><b>${money(e.val / e.n)}</b></div></div>
+      ${sortTxRecent(e.txs).map((t) => txRowHTML(t, k, modo === 'lugar' ? { soDia: true } : { showDate: true })).join('')}` });
 }
 
 /* ─── Plano do próximo mês: quanto segurar para fechar no verde ─────── */
@@ -268,33 +214,37 @@ function sugerirCortes(p) {
   }
   return pct;
 }
-function planoHTML(k) {
+/** Lembra os cortes escolhidos; na primeira vez, sugere. */
+function prepararCortes(p) {
+  if (cortes && cortes.para === p.para) return;
+  const feito = data.combinados[p.para], pct = {};
+  if (feito) feito.forEach((c) => { const v = p.vari.find((x) => norm(x.cat) === norm(c.cat)); if (v) pct[norm(c.cat)] = CORTES.reduce((a, b) => (Math.abs(b - (1 - c.para / v.val) * 100) < Math.abs(a - (1 - c.para / v.val) * 100) ? b : a)); });
+  cortes = { para: p.para, pct: feito ? pct : sugerirCortes(p) };
+}
+function planoChamadaHTML(k) {
   const p = planoDados(k);
-  if (!p.vari.length || !p.renda) {
-    return p.vari.length ? `<section class="bloco bloco-pad c1" id="plano"><div class="card-title">Quanto segurar no próximo mês</div><p style="margin:8px 0 16px">Diga quanto entra por mês e o app calcula onde segurar para fechar no verde.</p><button class="btn btn-primary" data-act="open-income">Cadastrar o que entra</button></section>` : '';
-  }
-  if (!cortes || cortes.para !== p.para) {
-    const feito = data.combinados[p.para];
-    const pct = {};
-    if (feito) feito.forEach((c) => { const v = p.vari.find((x) => norm(x.cat) === norm(c.cat)); if (v) pct[norm(c.cat)] = CORTES.reduce((a, b) => (Math.abs(b - (1 - c.para / v.val) * 100) < Math.abs(a - (1 - c.para / v.val) * 100) ? b : a)); });
-    cortes = { para: p.para, pct: feito ? pct : sugerirCortes(p) };
-  }
-  const mes = monthName(p.para).toLowerCase();
-  const segura = round2(sum(p.vari, (v) => (v.val * (cortes.pct[norm(v.cat)] || 0)) / 100));
-  const fecha = round2(p.semMudar + segura);
+  if (!p.vari.length) return '';
+  const mes = esc(monthName(p.para).toLowerCase());
+  const txt = !p.renda ? 'Primeiro diga quanto entra' : p.semMudar < 0 ? `Do jeito que está, faltam ${money(-p.semMudar)}` : `Do jeito que está, sobram ${money(p.semMudar)}`;
+  return `<button class="chamada c1" data-act="ver-plano"><span>Onde segurar em ${mes}<small>${txt}</small></span>${icon('chev-r')}</button>`;
+}
+function planoCorpoHTML(p) {
+  const segura = round2(sum(p.vari, (v) => (v.val * (cortes.pct[norm(v.cat)] || 0)) / 100)), fecha = round2(p.semMudar + segura);
   const linhas = p.vari.slice(0, 6).map((v) => {
     const c = cortes.pct[norm(v.cat)] || 0;
-    return `<div class="plano-linha"><div class="nome">${esc(v.cat)}<small>${c ? `de ${money(v.val)} para no máximo ${money(limiteCom(v.val, c))}` : `costuma dar ${money(v.val)}`}</small></div>
+    return `<div class="plano-linha"><div class="nome">${esc(v.cat)}<span>${money(v.val)}${c ? ` ${icon('chev-r', 'i-xs')} <b>${money(limiteCom(v.val, c))}</b>` : ''}</span></div>
       <div class="plano-corte" role="group" aria-label="Quanto segurar em ${esc(v.cat)}">${CORTES.map((x) => `<button type="button" data-act="corte" data-cat="${esc(norm(v.cat))}" data-v="${x}" aria-pressed="${c === x}">${x ? '−' + x + '%' : 'Igual'}</button>`).join('')}</div></div>`;
   }).join('');
-  const intro = p.semMudar < 0 ? `Do jeito que está, ${mes} fecha <b>${money(-p.semMudar)} no vermelho</b>. Escolha onde segurar.`
-    : p.metas > p.semMudar ? `Do jeito que está, sobram ${money(p.semMudar)} em ${mes}, e suas metas pedem ${money(p.metas)}. Escolha onde segurar.`
-    : `Do jeito que está, ${mes} fecha com ${money(p.semMudar)} sobrando. Quer que sobre mais?`;
-  const metaTxt = p.metas ? (fecha >= p.metas ? `Dá para as metas do mês (${money(p.metas)}).` : `Faltam ${money(p.metas - fecha)} para as metas do mês.`) : segura ? `${money(segura)} a mais do que sem o plano.` : 'Contando as contas fixas e o que você costuma gastar.';
-  return `<section class="bloco bloco-pad c1" id="plano"><div class="card-title" style="font-size:24px">Onde segurar em ${mes}</div>
-    <p style="margin:6px 0 8px;font-size:16px">${intro}</p>${linhas}
-    <div class="plano-soma"><div><b class="g">${fecha < 0 ? `Ainda faltam ${money(-fecha)}` : `Sobram ${money(fecha)}`}</b><span style="font-size:15px">${metaTxt}</span></div>
-    <button class="btn btn-primary" data-act="combinar" ${segura ? '' : 'disabled'}>${data.combinados[p.para] ? 'Atualizar o combinado' : `Combinar para ${mes}`}</button></div></section>`;
+  const metas = !p.metas || fecha < 0 ? '' : fecha >= p.metas ? 'Dá para as suas metas do mês' : `Faltam ${money(p.metas - fecha)} para as suas metas do mês`;
+  return `<div class="plano-res ${fecha < 0 ? 'c2' : 'c3'}"><span>${fecha < 0 ? 'Ainda faltam' : 'Vão sobrar'}</span><b>${money(Math.abs(fecha))}</b>${metas ? `<span>${metas}</span>` : ''}</div>${linhas}`;
+}
+const planoPe = (p) => `<button type="button" class="btn btn-primary" data-act="combinar" ${Object.values(cortes.pct).some(Boolean) ? '' : 'disabled'}>${data.combinados[p.para] ? 'Salvar' : `Combinar para ${esc(monthName(p.para).toLowerCase())}`}</button>`;
+function openPlano() {
+  const p = planoDados(ui.month);
+  if (!p.renda) { openIncome(); return; }
+  if (!p.vari.length) { toast('Anote alguns gastos primeiro', 'info'); return; }
+  prepararCortes(p);
+  openModal({ id: 'plano', title: `Onde segurar em ${esc(monthName(p.para).toLowerCase())}`, width: 480, body: planoCorpoHTML(p), foot: planoPe(p) });
 }
 const limiteCom = (v, c) => Math.max(Math.round((v * (1 - c / 100)) / 5) * 5, 5);
 function combinar() {
@@ -309,41 +259,27 @@ function combinar() {
   });
   data.combinados[p.para] = lista.map(({ cat, de, para }) => ({ cat, de, para }));
   save(); renderAll();
-  undoToast(`Combinado! ${plural(lista.length, 'limite entrou', 'limites entraram')} no orçamento de ${monthName(p.para).toLowerCase()}.`, snap);
+  closeModal('plano');
+  undoToast(`Combinado para ${monthName(p.para).toLowerCase()}`, snap);
 }
 /** Acompanhamento do que foi combinado para o mês na tela. */
 function combinadoHTML(k) {
   const l = data.combinados[k];
   if (!l || !l.length) return '';
-  const itens = l.map((c) => { const x = findCatByName(k, c.cat); return { ...c, foi: x ? txTotal(x) : 0 }; });
-  const ok = itens.filter((i) => i.foi <= i.para).length;
-  return `<section class="bloco bloco-pad c3 section"><div class="card-head"><div><div class="card-title">O combinado de ${esc(monthName(k).toLowerCase())}</div><div class="card-sub">${ok === itens.length ? 'Tudo dentro do limite até aqui.' : `${ok} de ${itens.length} dentro do limite.`}</div></div><button class="link-btn" data-act="go-raiox">Ver raio-x</button></div>
-    <div class="combinado">${itens.map((i) => `<div><div class="goal-mini-top"><b>${esc(i.cat)}</b><span>${i.foi > i.para ? `passou ${money(i.foi - i.para)}` : `restam ${money(i.para - i.foi)}`} de ${money(i.para)}</span></div><div class="bar"><div class="bar-fill" style="width:${clamp((i.foi / i.para) * 100, 0, 100)}%"></div></div></div>`).join('')}</div></section>`;
+  return `<section class="section"><div class="section-title">O combinado de ${esc(monthName(k).toLowerCase())}</div>
+    ${l.map((c) => { const x = findCatByName(k, c.cat), foi = x ? txTotal(x) : 0; return limiteHTML({ nome: c.cat, foi, max: c.para, act: x ? `data-act="cat-tx" data-id="${x.id}"` : 'disabled' }); }).join('')}</section>`;
 }
-
-/* ─── Tela Hoje ────────────────────────────────────────────────────── */
-function raioXMiniHTML(k) {
-  const r = raioX(k, 'lugar');
-  const corpo = r.lista.length ? `<div class="rank-list">${r.lista.slice(0, innerWidth > 900 ? 7 : 5).map((e) => `<button class="rank-item" data-act="rx-abrir" data-id="${esc(e.id)}"><span class="rank-name"><span>${esc(e.nome)}</span></span><span class="rank-val">${money(e.val)}<small>${fmtPct((e.val / r.total) * 100)}</small></span><span class="bar"><span class="bar-fill ${bucketOf(e.tipo)}" style="display:block;width:${(e.val / r.lista[0].val) * 100}%"></span></span></button>`).join('')}</div>`
-    : `<p class="muted" style="margin-bottom:16px">Jogue a fatura do cartão aqui e veja quanto foi para delivery, 99, mercado…</p><button class="btn btn-soft" data-act="open-import" data-tab="pdf">${icon('upload', 'i-sm')}Importar a fatura</button>`;
-  return `<section class="card card-pad"><div class="card-head"><div><div class="card-title">Onde está indo</div><div class="card-sub">Dia a dia de ${esc(monthName(k).toLowerCase())}, sem as contas fixas</div></div><button class="link-btn" data-act="go-raiox">Ver raio-x</button></div>${corpo}</section>`;
+/** Barra do limite. Quando passa, mostra o limite e, ao lado, o tanto que passou. */
+function barraHTML(foi, max, bom) {
+  const p = max > 0 ? (foi / max) * 100 : foi > 0 ? 101 : 0, passou = !bom && foi > max + 0.004;
+  return passou ? `<span class="bar estourou" role="img" aria-label="${fmtPct(p)} do limite"><span class="bar-fill" style="width:${((max / foi) * 100).toFixed(1)}%"></span><span class="bar-fill over"></span></span>`
+    : `<span class="bar" role="img" aria-label="${fmtPct(p)} do limite"><span class="bar-fill ${bom ? 'good' : p >= 80 ? 'warn' : ''}" style="width:${clamp(p, 0, 100).toFixed(1)}%"></span></span>`;
 }
-function viewHome() {
-  const k = ui.month, s = stats(k), atual = k === currentKey();
-  const avisos = buildInsights(s, k).filter((a) => !(atual && a.act === 'open-income' && !s.renda) && !(a.act === 'ver-plano' && camadasDoMes(k).livre < 0));
-  return `${aberturaHTML(k)}
-    ${atual ? diaHTML() : ''}
-    <div class="section">${pendingBannerHTML()}</div>
-    ${avisos.length ? `<div class="section">${insightHTML(avisos)}</div>` : ''}
-    ${combinadoHTML(k)}
-    ${atual && temModulo('rotina') ? rotinaHojeHTML() : ''}
-    <div class="grid-2 section">
-      ${raioXMiniHTML(k)}
-      <section class="card card-pad"><div class="card-head"><div><div class="card-title">Últimos lançamentos</div><div class="card-sub">${plural(s.txCount, 'lançamento', 'lançamentos')} no mês</div></div><button class="link-btn" data-act="go-tx">Ver todos</button></div>${recentTxHTML(k)}</section>
-    </div>
-    ${goalsMiniHTML(k)}
-    ${contasMiniHTML()}
-    ${ruleSection(s)}`;
+/** Linha com barra: quanto foi e qual é o limite. */
+function limiteHTML({ nome, foi, max, act, bom }) {
+  const passou = !bom && max != null && foi > max + 0.004;
+  return `<button class="lugar lim" ${act}><span class="nome">${esc(nome)}</span><span class="val ${passou ? 'neg' : ''}">${passou ? `passou <b>${money(foi - max)}</b>` : `<b>${money(foi)}</b>${max != null ? ` de ${money(max)}` : ''}`}</span>
+    ${max != null ? barraHTML(foi, max, bom) : ''}</button>`;
 }
 
 /* ─── Fatura em PDF, lida no próprio aparelho ──────────────────────── */
@@ -495,22 +431,24 @@ async function lerFaturasPdf(files, onStatus) {
 function conferenciaFaturaHTML() {
   if (imp.tab !== 'pdf' || !imp.totalPdf) return '';
   const lido = round2(sum(imp.items.filter((i) => i.kind === 'out'), (i) => i.val) - sum(imp.items.filter((i) => i.kind === 'in'), (i) => i.val));
-  if (Math.abs(lido - imp.totalPdf) < 0.02) return `<div class="notice">${icon('check')}<div>O que foi lido bate com o total da fatura: <b>${money(lido)}</b>.</div></div>`;
-  return `<div class="notice">${icon('info')}<div>A fatura diz <b>${money(imp.totalPdf)}</b> e o que foi lido soma <b>${money(lido)}</b>. Pode ser juros, saldo anterior ou pagamento, mas confira se não ficou nenhuma compra de fora.</div></div>`;
+  if (Math.abs(lido - imp.totalPdf) < 0.02) return `<div class="notice">${icon('check')}<div>Bate com o total da fatura: <b>${money(lido)}</b></div></div>`;
+  return `<div class="notice">${icon('info')}<div>A fatura diz <b>${money(imp.totalPdf)}</b>, mas a lista soma <b>${money(lido)}</b>. Veja se faltou alguma compra.</div></div>`;
 }
 
 /* ─── Ligações com a página ────────────────────────────────────────── */
 Object.assign(ACTIONS, {
-  'go-raiox': () => go('raiox'),
-  'ver-plano': () => { go('raiox'); const p = $('#plano'); if (p) p.scrollIntoView({ behavior: 'smooth', block: 'start' }); },
+  'go-raiox': () => { closeAllModals(); go('raiox'); },
+  'ver-mes': () => openMes(),
+  'ver-plano': () => { closeAllModals(); openPlano(); },
   'rx-modo': (el) => { ui.rxModo = el.dataset.value; ui.rxTudo = false; renderView(); },
   'rx-tudo': () => { ui.rxTudo = !ui.rxTudo; renderView(); },
   'rx-abrir': (el) => { if (ui.view === 'home') ui.rxModo = 'lugar'; abrirLugar(el.dataset.id); },
-  corte: (el) => { cortes.pct[el.dataset.cat] = +el.dataset.v; const p = $('#plano'); if (p) p.outerHTML = planoHTML(ui.month); const b = $(`[data-act="corte"][data-cat="${CSS.escape(el.dataset.cat)}"][data-v="${el.dataset.v}"]`); if (b) b.focus({ preventScroll: true }); },
+  corte: (el) => {
+    cortes.pct[el.dataset.cat] = +el.dataset.v;
+    const p = planoDados(ui.month), corpo = $('#m-plano .modal-body'), topo = corpo.scrollTop;
+    corpo.innerHTML = planoCorpoHTML(p); corpo.scrollTop = topo; $('#m-plano .modal-foot').innerHTML = planoPe(p);
+    const b = $(`[data-act="corte"][data-cat="${CSS.escape(el.dataset.cat)}"][data-v="${el.dataset.v}"]`); if (b) b.focus({ preventScroll: true });
+  },
   combinar: () => combinar(),
-  'dia-cat': (el) => { const f = el.closest('form'); diaCat = el.getAttribute('aria-pressed') === 'true' ? '' : el.dataset.name; $('#diaChips').innerHTML = diaChipsHTML(f.desc.value); },
-  'dia-zero': () => { const h = todayISO(); if (data.diario.includes(h)) data.diario = data.diario.filter((d) => d !== h); else data.diario.push(h); save(); renderView(); if (data.diario.includes(h)) toast('Anotado: dia sem gasto'); },
-  'dia-abrir': (el) => openQuick({ date: el.dataset.d, k: el.dataset.d.slice(0, 7) })
+  'conta-pagar': (el) => pagarConta(idOf(el), ui.view === 'home' ? ui.dia : '')
 });
-Object.assign(FORMS, { dia: (f) => saveDia(f) });
-Object.assign(INPUTS, { 'dia-desc': debounce((el) => { const b = $('#diaChips'); if (b) b.innerHTML = diaChipsHTML(el.value); }, 120) });

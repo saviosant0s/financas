@@ -59,18 +59,33 @@ function dadosDemo() {
   h('Ler um pouco', 4, 1, '', (x, i, sem) => (i && [0, 1, 3, 5].includes(sem) ? 1 : 0));
   return d;
 }
+/** Troca entre o exemplo cheio e uma conta vazia, para ver como é chegar. */
+let demoNova = false;
+function abrirDemo(nova) {
+  demoNova = nova;
+  closeAllModals(); closePopover(); fecharGuia();
+  const pref = { marca: data.prefs.marca, visual: data.prefs.visual };
+  data = nova ? emptyData() : normalizeData(dadosDemo());
+  Object.assign(data.prefs, pref);
+  _memory = null; _extIndex = null;
+  $('#demoTroca').textContent = nova ? 'Ver o exemplo cheio' : 'Ver como começa';
+  go('home');
+  if (nova) comecar();
+}
+ACTIONS['demo-troca'] = () => abrirDemo(!demoNova);
 function iniciarDemo() {
   DEMO = true;
   isPremium = true;
   const nome = str(Marca.params.get('demo')).replace(/[^\p{L} '-]/gu, '').slice(0, 24);
   fbUser = { uid: 'demo', displayName: nome || 'Ana', email: '' };
-  data = normalizeData(dadosDemo());
-  ui.month = currentKey();
   booted = true;
   const faixa = $('#faixaDemo');
   faixa.hidden = false;
   const entrar = $('a', faixa);
   if (entrar) entrar.href = location.pathname + (Marca.daUrl ? '?marca=' + Marca.daUrl : '');
+  data = normalizeData(dadosDemo());
+  ui.month = currentKey();
   showScreen('app');
-  renderAll();
+  setSync('ok', 'Exemplo');
+  if (Marca.params.has('novo')) abrirDemo(true); else renderAll();
 }
