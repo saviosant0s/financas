@@ -31,32 +31,68 @@ const recFalada = (r) => (r.util ? `até o ${r.dia}º dia útil` : r.ate ? `dia 
 const extRec = (r, k) => `rc:${r.id}:${k}`;
 const PALAVRA_VAZIA = /^(cartao|conta|pagamento|pagto|mensalidade|para|com|pix|debito|credito|compra|plano|loja|brasil|ltda|servicos?)$/;
 const palavras = (t) => norm(t).split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !PALAVRA_VAZIA.test(w));
+/** Como a cobrança vem escrita, sem números nem enfeites: é o que fica guardado em r.nomes quando a pessoa diz "é esta". */
+const nomeCobranca = (d) => merchantKey(d) || norm(d);
+const mesmoNome = (r, x) => { const p = palavras(x.desc); return norm(x.desc) === norm(r.desc) || palavras(r.desc).some((w) => p.includes(w)); };
 /** O lançamento é este, mesmo sem a pessoa ter confirmado? Nome parecido e valor perto. */
 function pareceRec(r, x) {
+  if (r.nomes && r.nomes.includes(nomeCobranca(x.desc))) return x.val >= r.val * 0.4 && x.val <= r.val * 2.5;      // a pessoa já disse que é: o valor pode variar mais
   if (Math.abs(x.val - r.val) > Math.max(r.val * 0.25, 1)) return false;
   if (r.kind === 'in' && !x.date) return true;                       // "o que entra no mês", sem dia: é a renda que a pessoa já contou
-  const p = palavras(x.desc);
-  return norm(x.desc) === norm(r.desc) || palavras(r.desc).some((w) => p.includes(w));
+  return mesmoNome(r, x);
+}
+const diasEntre = (a, b) => Math.round(Math.abs(Date.parse(`${a}T12:00:00Z`) - Date.parse(`${b}T12:00:00Z`)) / 864e5);
+/** No cartão, a cobrança do dia 31 pode cair no dia 1º: ela é do mês cujo dia está mais perto, se for coisa de uma semana. */
+function mesDaCobranca(r, x, m, feitos) {
+  if (!isISO(x.date) || x.conta !== r.conta) return m;
+  let mes = m, d = recNoMes(r, m) ? diasEntre(diaDaRec(r, m), x.date) : Infinity;
+  [shiftKey(m, -1), shiftKey(m, 1)].forEach((n) => { if (!recNoMes(r, n) || r.pulos.includes(n) || feitos.has(extRec(r, n))) return; const y = diasEntre(diaDaRec(r, n), x.date); if (y <= 7 && y < d) { mes = n; d = y; } });
+  return mes;
 }
 /** O que era para vir no mês: { r, k, date, ate, real, auto, pulo }. real = o lançamento que cumpriu. */
 function ocorrencias(k) {
   const rs = data.recorrentes.filter((r) => recNoMes(r, k));
   if (!rs.length) return [];
   const perto = [shiftKey(k, -1), k, shiftKey(k, 1)], feitos = new Map(), usados = new Set();
-  perto.forEach((m) => { cats(m).forEach((c) => c.transactions.forEach((t) => { if (t.rec) feitos.set(t.ext || extRec({ id: t.rec }, m), { ...t, k: m, catId: c.id, cat: c.cat, tipo: c.tipo }); })); incomes(m).forEach((e) => { if (e.rec) feitos.set(e.ext || extRec({ id: e.rec }, m), { ...e, k: m }); }); });
+  perto.forEach((m) => { cats(m).forEach((c) => c.transactions.forEach((t) => { if (t.rec) feitos.set(/^rc:/.test(t.ext || '') ? t.ext : extRec({ id: t.rec }, t.rk || m), { ...t, k: m, catId: c.id, cat: c.cat, tipo: c.tipo }); })); incomes(m).forEach((e) => { if (e.rec) feitos.set(e.ext || extRec({ id: e.rec }, m), { ...e, k: m }); }); });
   const l = rs.map((r) => ({ r, k, date: diaDaRec(r, k), ate: r.ate ? diaNoMes(k, r.ate) : diaDaRec(r, k), real: feitos.get(extRec(r, k)) || null, auto: false, pulo: r.pulos.includes(k) }));
   const livres = { out: null, in: null };
+  let vizinhos = null;
   l.forEach((o) => {
     if (o.real || o.pulo) return;
-    const lado = o.r.kind, cand = livres[lado] || (livres[lado] = (lado === 'in' ? incomes(k) : allTx(k)).filter((x) => !x.rec && !x.compra));
-    const x = cand.find((y) => !usados.has(y) && pareceRec(o.r, y));
-    if (x) { usados.add(x); o.real = { ...x, k }; o.auto = true; }
+    const r = o.r, lado = r.kind, cartao = lado === 'out' && ehCartao(r.conta), cand = livres[lado] || (livres[lado] = (lado === 'in' ? incomes(k) : allTx(k)).filter((x) => !x.rec && !x.compra).map((x) => ({ ...x, k })));
+    const nao = (y) => data.ignorados.includes(`rec:${r.id}:${y.id}`);
+    let x = cand.find((y) => !usados.has(y) && pareceRec(r, y) && !nao(y) && (!cartao || mesDaCobranca(r, y, k, feitos) === k));
+    if (!x && cartao) {
+      vizinhos = vizinhos || [perto[0], perto[2]].flatMap((m) => allTx(m).filter((y) => !y.rec && !y.compra).map((y) => ({ ...y, k: m })));
+      x = vizinhos.find((y) => y.conta === r.conta && !usados.has(y) && pareceRec(r, y) && !nao(y) && mesDaCobranca(r, y, y.k, feitos) === k);
+    }
+    if (x) { usados.add(x); o.real = x; o.auto = true; }
   });
   return l;
 }
 const falta = (o) => !o.real && !o.pulo;
 /** Lançamentos do mês que são de alguma conta de todo mês. */
-const idsDeRec = (k) => new Set(ocorrencias(k).filter((o) => o.real && o.r.kind === 'out' && o.real.k === k).map((o) => o.real.id));
+const idsDeRec = (k) => new Set((data.recorrentes.some((r) => ehCartao(r.conta)) ? [shiftKey(k, -1), k, shiftKey(k, 1)] : [k]).flatMap(ocorrencias).filter((o) => o.real && o.r.kind === 'out' && o.real.k === k).map((o) => o.real.id));
+/** Uma compra no cartão que pode ser esta conta de todo mês, mas com outro nome ou outro valor: o app pergunta. */
+function cobrancaParecida(o, ids = new Map()) {
+  const r = o.r, deRec = (k) => { if (!ids.has(k)) ids.set(k, idsDeRec(k)); return ids.get(k); };      // cara: uma vez por mês
+  return [shiftKey(o.k, -1), o.k, shiftKey(o.k, 1)].flatMap((k) => allTx(k).filter((t) => t.conta === r.conta && isISO(t.date) && !t.rec && !t.compra && !t.parc && t.val >= r.val * 0.3 && t.val <= r.val * 3).map((t) => ({ t: { ...t, k }, d: diasEntre(t.date, o.date) })))
+    .filter((x) => x.d <= 15).map((x) => ({ ...x, nome: mesmoNome(r, x.t) || (r.nomes || []).includes(nomeCobranca(x.t.desc)) }))
+    .filter(({ t, d, nome }) => nome || (d <= 5 && Math.abs(t.val - r.val) <= Math.max(r.val * 0.03, 0.5)))
+    .sort((a, b) => b.nome - a.nome || a.d - b.d).map(({ t }) => t).find((t) => !data.ignorados.includes(`rec:${r.id}:${t.id}`) && !deRec(t.k).has(t.id)) || null;
+}
+/** "É esta": a cobrança cumpre a conta naquele mês, e o jeito como ela vem escrita fica guardado para os próximos. */
+function ligarCobranca(id, k, tx) {
+  const r = recById(id), m = [k, shiftKey(k, 1), shiftKey(k, -1)].find((x) => cats(x).some((c) => c.transactions.some((t) => t.id === tx)));
+  if (!r || !m) return false;
+  const t = cats(m).flatMap((c) => c.transactions).find((x) => x.id === tx);
+  if (!pareceRec(r, t)) r.nomes = [...new Set((r.nomes || []).concat(nomeCobranca(t.desc)))].slice(-10);
+  t.rec = r.id;
+  if (m !== k) t.rk = k;
+  r.pulos = r.pulos.filter((x) => x !== k);
+  _memory = null;
+}
 /**
  * O valor de uma conta fixa já inclui as contas de todo mês da mesma categoria: "Assinaturas 195" com Adobe 55
  * cadastrado vira "Assinaturas 140" mais o Adobe. null = elas tomaram o lugar inteiro.
@@ -101,16 +137,23 @@ function confirmarRec(r, k, o = {}) {
 function desfazerRec(r, k) {
   const ext = extRec(r, k);
   [shiftKey(k, -1), k, shiftKey(k, 1)].forEach((m) => {
+    // Cobrança que a pessoa ligou à conta: solta, sem apagar
+    cats(m).forEach((c) => c.transactions.forEach((t) => { if (t.rec === r.id && !/^rc:/.test(t.ext || '') && (t.rk || m) === k) { delete t.rec; delete t.rk; if (r.nomes) r.nomes = r.nomes.filter((n) => n !== nomeCobranca(t.desc)); if (!data.ignorados.includes(`rec:${r.id}:${t.id}`)) data.ignorados.push(`rec:${r.id}:${t.id}`); } }));
     cats(m).slice().forEach((c) => { const n = c.transactions.length; c.transactions = c.transactions.filter((t) => t.ext !== ext); if (c.transactions.length < n) { if (!c.transactions.length && c.plan == null) c.fixa = false; limparCatVazia(m, c); } });
     if (data.rendas[m]) { data.rendas[m] = data.rendas[m].filter((e) => e.ext !== ext); if (!data.rendas[m].length) delete data.rendas[m]; }
   });
 }
 const acharOc = (id, k) => ocorrencias(k).find((o) => o.r.id === id);
+/** A fatura desta cobrança já tem um valor "não lançado"? Então ela pode estar dentro dele. */
+function acertoPorCima(o) {
+  const c = ehCartao(o.r.conta), K = c && faturaDe(c, o.date);
+  return c && o.r.kind === 'out' && ((c.ajustes || {})[K] || 0) > 0 ? { c, K, val: c.ajustes[K] } : null;
+}
 /** O quadradinho: confirma em um toque, e o "Desfazer" fica à mão. */
 function alternarRec(id, k) {
   const o = acharOc(id, k);
   if (!o) return;
-  if (o.auto || o.pulo) { openRecMes(id, k); return; }
+  if (o.auto || o.pulo || (!o.real && acertoPorCima(o))) { openRecMes(id, k); return; }
   const snap = snapshot(), fez = !!o.real;
   if (fez) desfazerRec(o.r, k); else confirmarRec(o.r, k);
   save(); renderAll(); refreshOpenModals();
@@ -183,6 +226,7 @@ function openRecMes(id, k) {
   const o = acharOc(id, k);
   if (!o) { openRecForm(id); return; }
   const r = o.r, entra = r.kind === 'in', quando = `${r.util || !r.ate ? `dia ${+o.date.slice(8)}` : recFalada(r)} de ${mesMin(k)}`;
+  const cartao = !entra && ehCartao(r.conta), cima = cartao && !o.real && acertoPorCima(o);
   const editar = `<button type="button" class="btn btn-secondary" data-act="rec-edit" data-id="${esc(id)}">Mudar todo mês</button>`;
   const pe = (b) => `${editar}${b}`;
   const at = `data-id="${esc(id)}" data-k="${k}"`;
@@ -194,15 +238,17 @@ function openRecMes(id, k) {
   openModal({ id: 'recmes', title: esc(r.desc), sub: quando, width: 420, body: `<form data-form="rec-mes" id="recMesForm" ${at} autocomplete="off" novalidate>
       <div class="field"><label for="rmVal">${entra ? 'Quanto entrou' : 'Quanto foi'}</label><input class="input input-money" id="rmVal" name="val" inputmode="decimal" value="${moneyInput(r.val)}"></div>
       <div class="field"><label for="rmDate">Dia</label><input class="input" type="date" id="rmDate" name="date" value="${k === currentKey() && !ehCartao(r.conta) ? todayISO() : o.date}"></div>
+      ${cima ? chaveHTML(`Já está na fatura de ${mesFalado(cima.K)}`, 'O total dela não muda', `name="dentro" ${cima.val >= r.val * 0.75 ? 'checked' : ''}`) : ''}
       <button type="button" class="link-btn" data-act="rec-pular" ${at}>${entra ? 'Não entrou' : 'Não veio'} em ${mesMin(k)}</button></form>`,
-    foot: pe(`<button type="submit" class="btn btn-primary" form="recMesForm">${entra ? 'Entrou' : 'Paguei'}</button>`) });
+    foot: pe(`<button type="submit" class="btn btn-primary" form="recMesForm">${entra ? 'Entrou' : cartao ? 'Caiu' : 'Paguei'}</button>`) });
 }
 function saveRecMes(f) {
   const r = recById(f.dataset.id), val = parseMoney(f.val.value);
   if (!r) return;
   if (!(val > 0)) return markInvalid(f.val, 'Informe um valor maior que zero');
-  const snap = snapshot();
+  const snap = snapshot(), c = f.dentro && f.dentro.checked && ehCartao(r.conta), K = c && faturaDe(c, isISO(f.date.value) ? f.date.value : diaDaRec(r, f.dataset.k)), era = c && faturasDo(c).get(K);
   confirmarRec(r, f.dataset.k, { val, date: f.date.value });
+  if (era) acertarFatura(c, K, era.total);
   save(); closeModal('recmes'); renderAll(); refreshOpenModals();
   undoToast(`${r.desc}: ${fmt(val)} ${r.kind === 'in' ? 'entraram' : 'pagos'}`, snap);
 }
@@ -285,17 +331,17 @@ const parcelaPrevistaHTML = (desc, parc, val, conta, at) => `<div class="linha p
 
 /* ─── Mês que vem ──────────────────────────────────────────────────── */
 /**
- * O dinheiro que sai do bolso no mês: as faturas que vencem nele e o que não passa pelo cartão.
- * Parcela e assinatura no cartão já estão dentro da fatura, por isso não aparecem de novo.
+ * O dinheiro que sai do bolso no mês: as faturas que vencem nele, o que ainda deve cair nelas e o que não passa pelo cartão.
+ * Parcela no cartão já está dentro da fatura, por isso não aparece de novo. Conta de todo mês no cartão vem à parte, em nosCartoes.
  */
 function contaDoMes(K, porCartao = cartoes().map((c) => ({ c, fats: faturasDo(c) }))) {
-  const faturas = porCartao.map(({ c, fats }) => fats.get(K) || faturaVazia(c, K)).filter((f) => f.falta > 0);
+  const todas = porCartao.map(({ c, fats }) => fats.get(K) || faturaVazia(c, K)), faturas = todas.filter((f) => f.falta > 0), nosCartoes = todas.filter((f) => f.tRecs > 0);
   const recs = ocorrencias(K).filter((o) => falta(o) && o.r.kind === 'out' && !isNeutral(o.r.tipo) && !ehCartao(o.r.conta));
   const fixas = contasFixas(K).filter((f) => !f.ok && f.falta > 0);
   const parcelas = parcelasFuturas().filter((p) => p.k === K && !ehCartao(p.x.conta)).map((p) => p.val).concat(importadasNoMes(K).filter((p) => !ehCartao(p.conta)).map((p) => p.val)).concat(parcelasDeMeta(K).map((p) => p.val));
   const ja = round2(sum(cats(K).filter((c) => !isNeutral(c.tipo)).flatMap((c) => c.transactions).filter((t) => !ehCartao(t.conta)), (t) => t.val));
-  const r = { K, entra: rendaDe(K), faturas, recs, fixas, tFat: round2(sum(faturas, (f) => f.falta)), tTodo: round2(sum(recs, (o) => o.r.val) + sum(fixas, (f) => f.falta)), tParc: round2(sum(parcelas)), ja };
-  r.sai = round2(r.tFat + r.tTodo + r.tParc + r.ja);
+  const r = { K, entra: rendaDe(K), faturas, nosCartoes, recs, fixas, tFat: round2(sum(faturas, (f) => f.falta)), tPrev: round2(sum(nosCartoes, (f) => f.tRecs)), tTodo: round2(sum(recs, (o) => o.r.val) + sum(fixas, (f) => f.falta)), tParc: round2(sum(parcelas)), ja };
+  r.sai = round2(r.tFat + r.tPrev + r.tTodo + r.tParc + r.ja);
   return r;
 }
 function viewProximo() {
@@ -308,9 +354,10 @@ function viewProximo() {
   const quem = (l) => { const n = l.slice(0, 3).join(', '); return esc(n + (l.length > 3 ? ` e mais ${l.length - 3}` : '')); };
   const nomes = m.recs.map((o) => o.r.desc).concat(m.fixas.map((f) => f.cat));
   const depois = [2, 3, 4, 5, 6].map((n) => contaDoMes(shiftKey(currentKey(), n), por)), max = Math.max(m.sai, ...depois.map((d) => d.sai), 1);
-  return `${bloco}${dobroHTML(K)}
+  return `${bloco}${dobroHTML(K)}${perguntaHTML(por.flatMap(({ c, fats }) => perguntasDoCartao(c, fats)))}
     <section style="margin-top:14px">${entra ? linha(`data-act="${m.entra ? 'ir-todo-mes' : 'rec-repetir'}" data-k="${m.entra ? K : antes}"`, 'Entra', m.entra ? '' : `igual a ${mesMin(antes)}, toque para confirmar`, money(entra), 'forte') : ''}
       ${m.faturas.map((f) => linha(`data-act="fat-ver" data-id="${esc(f.c.id)}" data-f="${K}"`, `Fatura ${esc(f.c.nome)}`, f.vence ? `vence dia ${+f.vence.slice(8)}` : '', `−${money(f.falta)}`, '', logoDe(f.c, 'linha-logo'))).join('')}
+      ${m.nosCartoes.map((f) => linha(`data-act="fat-ver" data-id="${esc(f.c.id)}" data-f="${K}"`, `Previsto cair no ${esc(f.c.nome)}`, esc(somaFalada(f.recs)), `−${money(f.tRecs)}`, '', logoDe(f.c, 'linha-logo'))).join('')}
       ${m.tTodo ? linha(`data-act="ir-todo-mes" data-k="${K}"`, 'Contas de todo mês', quem(nomes), `−${money(m.tTodo)}`) : ''}
       ${m.tParc ? linha('data-act="go-cartoes"', 'Parcelas fora do cartão', '', `−${money(m.tParc)}`) : ''}
       ${m.ja ? linha(`data-act="ir-extrato" data-k="${K}"`, 'Já anotado', '', `−${money(m.ja)}`) : ''}
@@ -321,7 +368,7 @@ function viewProximo() {
 function openComprometido(K) {
   const m = contaDoMes(K), linha = (n, v) => (v ? `<div class="linha"><span class="nome">${n}</span><span class="val">${money(v)}</span></div>` : '');
   openModal({ id: 'comprometido', title: `Comprometido em ${mesFalado(K)}`, width: 420, body: `<div class="abre"><div class="num">${money(m.sai)}</div></div>
-    ${m.faturas.map((f) => `<button class="linha" data-act="fat-ver" data-id="${esc(f.c.id)}" data-f="${K}">${logoDe(f.c, 'linha-logo')}<span class="nome">Fatura ${esc(f.c.nome)}${f.parcelas ? `<small>${money(f.parcelas)} em parcelas</small>` : ''}</span><span class="val">${money(f.falta)}</span></button>`).join('')}${linha('Contas de todo mês', m.tTodo)}${linha('Parcelas fora do cartão', m.tParc)}${linha('Já anotado', m.ja)}` });
+    ${m.faturas.map((f) => `<button class="linha" data-act="fat-ver" data-id="${esc(f.c.id)}" data-f="${K}">${logoDe(f.c, 'linha-logo')}<span class="nome">Fatura ${esc(f.c.nome)}${f.parcelas ? `<small>${money(f.parcelas)} em parcelas</small>` : ''}</span><span class="val">${money(f.falta)}</span></button>`).join('')}${m.nosCartoes.map((f) => `<button class="linha" data-act="fat-ver" data-id="${esc(f.c.id)}" data-f="${K}">${logoDe(f.c, 'linha-logo')}<span class="nome">Previsto cair no ${esc(f.c.nome)}<small>${esc(somaFalada(f.recs))}</small></span><span class="val">${money(f.tRecs)}</span></button>`).join('')}${linha('Contas de todo mês', m.tTodo)}${linha('Parcelas fora do cartão', m.tParc)}${linha('Já anotado', m.ja)}` });
 }
 
 /* ─── Ligações com a página ────────────────────────────────────────── */

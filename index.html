@@ -123,20 +123,21 @@ addEventListener('error', function (e) {
       <a class="nav-item" href="#hoje" data-view="home" title="Hoje"><svg class="i"><use href="#i-home"/></svg><span>Hoje</span></a>
     </nav>
     <div class="nav-label">Dinheiro</div>
-    <nav class="nav-group" aria-label="Dinheiro">
-      <a class="nav-item" href="#lancamentos" data-view="tx" title="Extrato"><svg class="i"><use href="#i-list"/></svg><span>Extrato</span></a>
+    <!-- Primeiro o que decide o dia, depois o que confere. Dá para arrastar: ordenarMenu() -->
+    <nav class="nav-group" data-ordem aria-label="Dinheiro">
+      <a class="nav-item" href="#mes-que-vem" data-view="proximo" title="Mês que vem"><svg class="i"><use href="#i-calendar"/></svg><span>Mês que vem</span></a>
       <a class="nav-item" href="#cartoes" data-view="cartoes" title="Cartões"><svg class="i"><use href="#i-cartao"/></svg><span>Cartões</span></a>
       <a class="nav-item" href="#todo-mes" data-view="todomes" title="Todo mês"><svg class="i"><use href="#i-repeat"/></svg><span>Todo mês</span></a>
-      <a class="nav-item" href="#mes-que-vem" data-view="proximo" title="Mês que vem"><svg class="i"><use href="#i-calendar"/></svg><span>Mês que vem</span></a>
-      <a class="nav-item" href="#raio-x" data-view="raiox" title="Onde gastei"><svg class="i"><use href="#i-raiox"/></svg><span>Onde gastei</span></a>
-      <a class="nav-item" href="#orcamento" data-view="budget" title="Limites"><svg class="i"><use href="#i-wallet"/></svg><span>Limites</span></a>
       <a class="nav-item" href="#metas" data-view="goals" title="Guardado"><svg class="i"><use href="#i-coins"/></svg><span>Guardado</span></a>
       <a class="nav-item" href="#investimentos" data-view="invest" title="Investimentos"><svg class="i"><use href="#i-trend-up"/></svg><span>Investimentos</span></a>
       <a class="nav-item" href="#contas" data-view="contas" title="Contas"><svg class="i"><use href="#i-bank"/></svg><span>Contas</span></a>
+      <a class="nav-item" href="#orcamento" data-view="budget" title="Limites"><svg class="i"><use href="#i-wallet"/></svg><span>Limites</span></a>
+      <a class="nav-item" href="#raio-x" data-view="raiox" title="Onde gastei"><svg class="i"><use href="#i-raiox"/></svg><span>Onde gastei</span></a>
+      <a class="nav-item" href="#lancamentos" data-view="tx" title="Extrato"><svg class="i"><use href="#i-list"/></svg><span>Extrato</span></a>
       <a class="nav-item" href="#relatorios" data-view="reports" title="O ano"><svg class="i"><use href="#i-chart"/></svg><span>O ano</span></a>
     </nav>
     <div class="nav-label" data-modulo="rotina">Rotina</div>
-    <nav class="nav-group" aria-label="Rotina" data-modulo="rotina">
+    <nav class="nav-group" data-ordem aria-label="Rotina" data-modulo="rotina">
       <a class="nav-item" href="#tarefas" data-view="tarefas" title="Tarefas"><svg class="i"><use href="#i-tarefas"/></svg><span>Tarefas</span><b class="conta-n" data-conta-tarefas hidden></b></a>
       <a class="nav-item" href="#habitos" data-view="habitos" title="Hábitos"><svg class="i"><use href="#i-tijolos"/></svg><span>Hábitos</span></a>
     </nav>
@@ -359,7 +360,7 @@ function parseDateLoose(s, fallbackYear) {
     meta: { rendas: { 'YYYY-MM': [ { id, desc, val } ] }, periodos: { 'YYYY-MM': { inicio, fim } }, rulePcts: { N, D, P }, … }
   }
   Cartões, parcelas, contas de todo mês e cofrinhos só acrescentam campos (meta.esq = 2 diz que quem gravou conhece todos):
-    conta de cartão: limite, fecha, vence (dias), desde (1ª fatura cobrada aqui), ajustes: { fatura: valor que não está lançado },
+    conta de cartão: limite, fecha, vence (dias), desde (1ª fatura cobrada aqui), ajustes: { fatura: diferença entre o valor do banco e o que está lançado },
     banco (lista em bancos.js, '-' = nenhum), cor (#rrggbb, só quando não é a do banco)
     lançamento: fat (fatura escolhida à mão ou da parcela), compra (id da compra parcelada), rec (id da conta de todo mês)
     transferência: fat (fatura que foi paga), cof (depósito ou retirada de cofrinho que mexe na sobra)
@@ -367,6 +368,9 @@ function parseDateLoose(s, fallbackYear) {
   Desde o nível 4 (historico.js e rotina.js):
     meta.historico: o que cada banco movimentou em um mês antes do app · meta.arquivo: textos guardados que não são tarefa
     tarefa: nota (descrição curta)
+  Desde o nível 5: o total da fatura é só o do banco, e a conta de todo mês que ainda não caiu fica fora dele (cartoes.js, separarAcertos)
+    meta.oficial: true = os ajustes já estão nesse jeito de contar · conta de cartão: conferir (faturas que pedem uma olhada no banco)
+    recorrentes: nomes (como a cobrança vem escrita no banco) · lançamento: rk (mês da conta de todo mês que ele cumpre, quando é outro)
   Fatura é sempre o mês em que ela vence. O que ainda vai vir é calculado, nunca gravado nos meses.
   O modelo antigo (v2) usava chaves JAN..DEZ sem ano — é migrado automaticamente.
 */
@@ -435,6 +439,7 @@ function normalizeData(d) {
         if (/^\d+\/\d+$/.test(str(t.parc))) tx.parc = str(t.parc);   // parcela do cartão, ex.: 3/10
         if (isKey(t.fat)) tx.fat = t.fat;
         ['compra', 'rec'].forEach((c) => { if (str(t[c])) tx[c] = str(t[c]); });
+        if (tx.rec && isKey(t.rk) && t.rk !== k) tx.rk = t.rk;
         if (!tx.id || usedTx.has(tx.id)) fixIds.push(tx); else usedTx.add(tx.id);
         return tx;
       });
@@ -499,6 +504,8 @@ function normalizeData(d) {
       if (/^#[0-9a-f]{6}$/i.test(str(c.cor))) o.cor = str(c.cor).toLowerCase();
       const aj = Object.entries(c.ajustes || {}).filter(([k, v]) => isKey(k) && round2(num(v)));
       if (aj.length) o.ajustes = Object.fromEntries(aj.map(([k, v]) => [k, round2(num(v))]));
+      const cf = [...new Set((Array.isArray(c.conferir) ? c.conferir : []).filter(isKey))].sort();
+      if (cf.length) o.conferir = cf;
       if (str(c.debita)) o.debita = str(c.debita);                                               // cartão: conta que paga a fatura
       if (o.tipo === 'invest') { lerGuardado(c, o); Object.values(o.valores || {}).forEach((x) => see(x.n)); }
       return o;
@@ -533,7 +540,7 @@ function normalizeData(d) {
   out.recorrentes = soUma(d.recorrentes, (x) => str(x.desc) && num(x.val) > 0 && isKey(x.ini)).map((x) => ({
     id: str(x.id), kind: x.kind === 'in' ? 'in' : 'out', desc: str(x.desc).slice(0, 80), val: round2(num(x.val)), cat: str(x.cat), tipo: ['N', 'D', 'P', 'T', 'E'].includes(x.tipo) ? x.tipo : '', conta: str(x.conta),
     dia: ehDia(x.dia) ? Math.round(num(x.dia)) : 1, ...(x.util ? { util: true } : ehDia(x.ate) && num(x.ate) > num(x.dia) ? { ate: Math.round(num(x.ate)) } : {}), ini: x.ini, fim: isKey(x.fim) && x.fim >= x.ini ? x.fim : '',
-    pulos: [...new Set((Array.isArray(x.pulos) ? x.pulos : []).filter(isKey))].sort()
+    pulos: [...new Set((Array.isArray(x.pulos) ? x.pulos : []).filter(isKey))].sort(), ...(Array.isArray(x.nomes) && x.nomes.some(str) ? { nomes: [...new Set(x.nomes.map(str).filter(Boolean))].slice(-10) } : {})
   }));
   // Regras: { k: chave da descrição (ou texto, se m='c'), kind: 'out'|'in'|'any', cat?, ign?: ignorar sempre, nome?: renomear }
   const seenRg = new Set();
@@ -552,10 +559,10 @@ function normalizeData(d) {
     .map((p) => { const o = {}; PEND_KEYS.forEach((key) => { if (p[key] !== undefined && p[key] !== null && p[key] !== '') o[key] = p[key]; }); return o; });
   out.ignorados = [...new Set((Array.isArray(d.ignorados) ? d.ignorados : []).map(str).filter(Boolean))].slice(-3000);
   out.planejados = (Array.isArray(d.planejados) ? d.planejados : []).filter(isKey);
-  const pf = d.prefs || {};
+  const pf = d.prefs || {}, menu = [...new Set((Array.isArray(pf.menu) ? pf.menu : []).filter((x) => /^[a-z]{2,20}$/.test(x)))].slice(0, 30);      // ordem do menu do computador, só quando a pessoa arrastou
   out.prefs = {
     autoImport: pf.autoImport !== false, autoPlan: pf.autoPlan !== false, rotina: pf.rotina !== false, regra: pf.regra !== false,
-    marca: Marca.existe(pf.marca) ? pf.marca : '', visual: str(pf.visual)
+    marca: Marca.existe(pf.marca) ? pf.marca : '', visual: str(pf.visual), ...(menu.length ? { menu } : {})
   };
   // Primeiros passos: se já viu, se a conta começou pelas perguntas e o que foi feito ou pulado
   const gu = d.guia || {};
@@ -641,8 +648,8 @@ function migrateLegacy(raw) {
   }));
   return normalizeData(d);
 }
-/** Versão dos campos: 4 = histórico por banco e arquivo; 3 = cofrinho com histórico, investimento e meta; 2 = só cartões e parcelas; sem número = antes disso. 1, 2.5 e 3.5 = pode faltar algo que outro aparelho ainda tem. */
-const ESQ = 4;
+/** Versão dos campos: 5 = fatura só com o valor do banco; 4 = histórico por banco e arquivo; 3 = cofrinho com histórico, investimento e meta; 2 = só cartões e parcelas; sem número = antes disso. 1, 2.5, 3.5 e 4.5 = pode faltar algo que outro aparelho ainda tem. */
+const ESQ = 5;
 /** Quantas tarefas feitas ficam guardadas. */
 const FEITAS_MAX = 1000;
 /** Um registro por banco e mês: o número sai deles, então dois aparelhos que anotam o mesmo mês mexem no mesmo registro. */
@@ -651,14 +658,15 @@ const idHist = (h) => `h:${h.banco || norm(h.nome).replace(/[^a-z0-9]+/g, '-')}$
 function serialize(d = data) {
   return {
     v: 3, updatedAt: d.updatedAt, db: d.db, objetivos: d.objetivos,
-    meta: { rendas: d.rendas, periodos: d.periodos, rulePcts: d.rulePcts, conexoes: d.conexoes, contas: d.contas, regras: d.regras, transf: d.transf, pendentes: d.pendentes, ignorados: d.ignorados, planejados: d.planejados, prefs: d.prefs, diario: d.diario, combinados: d.combinados, tarefas: d.tarefas, historico: d.historico.map((h) => Object.fromEntries(Object.entries(h).filter(([, v]) => v !== null))), arquivo: d.arquivo, areas: d.areas, habitos: d.habitos, guia: d.guia, compras: d.compras, recorrentes: d.recorrentes, esq: d.incompleta || ESQ }
+    meta: { rendas: d.rendas, periodos: d.periodos, rulePcts: d.rulePcts, conexoes: d.conexoes, contas: d.contas, regras: d.regras, transf: d.transf, pendentes: d.pendentes, ignorados: d.ignorados, planejados: d.planejados, prefs: d.prefs, diario: d.diario, combinados: d.combinados, tarefas: d.tarefas, historico: d.historico.map((h) => Object.fromEntries(Object.entries(h).filter(([, v]) => v !== null))), arquivo: d.arquivo, areas: d.areas, habitos: d.habitos, guia: d.guia, compras: d.compras, recorrentes: d.recorrentes, oficial: true, esq: d.incompleta || ESQ }
   };
 }
 function deserialize(raw) {
   if (!raw) return null;
   if (isLegacy(raw)) return migrateLegacy(raw);
   const meta = raw.meta || {};
-  return normalizeData({ updatedAt: raw.updatedAt, db: raw.db, objetivos: raw.objetivos, rendas: meta.rendas, periodos: meta.periodos, rulePcts: meta.rulePcts, conexoes: meta.conexoes, contas: meta.contas, regras: meta.regras, transf: meta.transf, pendentes: meta.pendentes, ignorados: meta.ignorados, planejados: meta.planejados, prefs: meta.prefs, diario: meta.diario, combinados: meta.combinados, tarefas: meta.tarefas, historico: meta.historico, arquivo: meta.arquivo, areas: meta.areas, habitos: meta.habitos, guia: meta.guia, compras: meta.compras, recorrentes: meta.recorrentes, incompleta: [1, 2.5, 3.5].includes(num(meta.esq)) ? num(meta.esq) : false });
+  const d = normalizeData({ updatedAt: raw.updatedAt, db: raw.db, objetivos: raw.objetivos, rendas: meta.rendas, periodos: meta.periodos, rulePcts: meta.rulePcts, conexoes: meta.conexoes, contas: meta.contas, regras: meta.regras, transf: meta.transf, pendentes: meta.pendentes, ignorados: meta.ignorados, planejados: meta.planejados, prefs: meta.prefs, diario: meta.diario, combinados: meta.combinados, tarefas: meta.tarefas, historico: meta.historico, arquivo: meta.arquivo, areas: meta.areas, habitos: meta.habitos, guia: meta.guia, compras: meta.compras, recorrentes: meta.recorrentes, incompleta: [1, 2.5, 3.5, 4.5].includes(num(meta.esq)) ? num(meta.esq) : false });
+  return meta.oficial ? d : separarAcertos(d, meta.velhos);
 }
 
 /* ─── Consultas e cálculos ─────────────────────────────────────────── */
@@ -729,8 +737,8 @@ function knownCategories() {
   }));
   return [...map.values()].sort((a, b) => b.count - a.count);
 }
-/** Lançamentos do banco que a pessoa descartou (a lista também guarda as contas que ela disse que não são repetidas). */
-const descartados = () => data.ignorados.filter((x) => !x.startsWith('dobro:'));
+/** Lançamentos do banco que a pessoa descartou (a lista também guarda as contas que ela disse que não são repetidas e as cobranças que não são de uma conta de todo mês). */
+const descartados = () => data.ignorados.filter((x) => !/^(dobro|rec):/.test(x));
 
 /* Contas bancárias */
 const contaById = (id) => (id ? data.contas.find((c) => c.id === id) : null);
@@ -965,7 +973,7 @@ function fromFSVal(v) {
   return null;
 }
 const fsBase = () => `https://firestore.googleapis.com/v1/projects/${getFbConfig().projectId}/databases/(default)/documents/users/${fbUser.uid}`;
-const fsUrl = () => `${fsBase()}/data/financas`;
+const fsUrl = (doc = 'financas') => `${fsBase()}/data/${doc}`;
 
 async function fsFetch(url, opts = {}, retry = true) {
   const res = await fetch(url, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + fbIdToken } });
@@ -976,8 +984,8 @@ async function fsFetch(url, opts = {}, retry = true) {
   return res;
 }
 /** Lê o documento: { raw, versao }, ou null se a conta ainda não tem nada na nuvem. */
-async function cloudGet() {
-  const res = await fsFetch(fsUrl());
+async function cloudGet(qual = 'financas') {
+  const res = await fsFetch(fsUrl(qual));
   if (res.status === 404) return null;
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const doc = await res.json();
@@ -998,7 +1006,7 @@ async function cloudPut(payload, { doc = 'financas', cond, keepalive = false } =
 /* ─── Sincronização ────────────────────────────────────────────────── */
 /* A conta inteira é um documento só na nuvem. Para um aparelho não apagar o que o outro anotou, cada envio
    diz qual versão ele conhece. Se a nuvem mudou nesse meio-tempo, as duas partes são juntadas e aí sim vão. */
-const BASE_KEY = 'fin-nuvem', ENVIOS_KEY = 'fin-envios', COPIAS = { 2: ['fin-copia-cartoes', 'financas_antes_dos_cartoes'], 3: ['fin-copia-cofrinhos', 'financas_antes_dos_cofrinhos'], 4: ['fin-copia-historico', 'financas_antes_do_historico'] };
+const BASE_KEY = 'fin-nuvem', ENVIOS_KEY = 'fin-envios', COPIAS = { 2: ['fin-copia-cartoes', 'financas_antes_dos_cartoes'], 3: ['fin-copia-cofrinhos', 'financas_antes_dos_cofrinhos'], 4: ['fin-copia-historico', 'financas_antes_do_historico'], 5: ['fin-copia-oficial', 'financas_antes_da_oficial'] };
 let pushTimer = null, pushing = false, pendingPush = false, lastPull = 0, semConexao = false;
 /** lida: já li a nuvem nesta visita. versao: '' = não existe ainda. base: como ela estava. envios: horários ainda sem resposta. */
 const nuvemNova = () => ({ lida: false, versao: null, base: null, envios: [] });
@@ -1026,7 +1034,7 @@ const guardarBase = () => { LS.set(BASE_KEY, JSON.stringify({ owner: fbUser.uid,
 /** Base guardada pela versão anterior: ganha os mesmos campos calculados que os dados daqui, para não parecer mudança. O número dela fica. */
 function baseAtual(b) {
   const e = b && b.meta && b.updatedAt !== -1 ? num(b.meta.esq) : ESQ;
-  if (e >= 2.5) return b;
+  if (e >= 2.5 && b.meta.oficial) return b;
   const n = JSON.parse(JSON.stringify(serialize(deserialize(b)))); n.meta.esq = e;
   return n;
 }
@@ -1056,8 +1064,9 @@ async function acertarComNuvem() {
   let falta = {};
   if (r.legado) await backupLegacyCloud(doc.raw);
   else if (antiga) {
-    const [c2, c3, c4] = await Promise.all([esq || guardarCopia(doc.raw, 2), esq >= 2.5 || guardarCopia(doc.raw, 3), guardarCopia(doc.raw, 4)]);
-    falta = { 2: esq < 2 && !!c2, 3: esq < 3 && !!c3, 4: esq === 3.5 || !!c4 };      // a cópia já existia: a conta já tinha passado para os campos novos
+    const [c2, c3, c4, c5] = await Promise.all([esq || guardarCopia(doc.raw, 2), esq >= 2.5 || guardarCopia(doc.raw, 3), esq >= 3.5 || guardarCopia(doc.raw, 4), esq >= 4.5 || guardarCopia(doc.raw, 5)]);
+    falta = { 2: esq < 2 && !!c2, 3: esq < 3 && !!c3, 4: esq < 4 && !!c4, 5: !!c5 };      // a cópia já existia: a conta já tinha passado para os campos novos
+    if (c5 && !(doc.raw.meta || {}).oficial) falta.copia = await lerCopia(5);
   }
   if (n !== nuvem) throw new Error('A conta mudou');
   n.lida = true; n.versao = doc ? doc.versao : '';
@@ -1186,17 +1195,28 @@ function juntarContas(antes, meu, seu) {
 function devolverNovos(raw, base, falta = {}) {
   const b = base && base.updatedAt !== -1 && base.meta, r = JSON.parse(JSON.stringify(raw)), m = r.meta || (r.meta = {});
   const era = num(m.esq), sei = b ? num(b.esq) : 0;                // até onde a nuvem e este aparelho conhecem
-  m.esq = falta[2] && sei < 2 ? 1 : falta[3] && sei < 3 ? 2.5 : falta[4] && sei < 4 ? 3.5 : ESQ;
+  m.esq = falta[2] && sei < 2 ? 1 : falta[3] && sei < 3 ? 2.5 : falta[4] && sei < 4 ? 3.5 : falta[5] && sei < 5 ? 4.5 : ESQ;
   const nivel2 = era < 2 && (sei >= 2 || (sei === 1 && !era)), nivel3 = era < 3 && (sei >= 3 || (sei === 2.5 && era < 2.5));
   // Quem conhece o histórico grava a lista até vazia. Sem ela, quem gravou foi uma versão anterior
   const nivel4 = !!b && ((era < 4 && sei >= 4) || (!m.historico && !!b.historico));
-  if (!nivel2 && !nivel3 && !nivel4) return r;
+  const nivel5 = era < 5 && sei >= 5;
+  /* Os ajustes gravados por uma versão anterior: os que já tinham passado para o jeito novo ficam, os outros separarAcertos acerta.
+     Este aparelho já viu a conta no nível 5: velho é o que mudou de lá para cá. Não viu: velho é o que continua igual ao da cópia feita antes. */
+  const antes = sei >= 4.5 ? b : falta.copia && falta.copia.meta;
+  if (!m.oficial && antes) {
+    const A = new Map((antes.contas || []).map((c) => [c.id, c.ajustes || {}]));
+    m.velhos = Object.fromEntries((m.contas || []).filter((c) => c && c.ajustes).map((c) => [c.id, Object.keys(c.ajustes).filter((k) => (num(c.ajustes[k]) === num((A.get(c.id) || {})[k])) === (sei < 4.5))]));
+  }
+  if (!nivel2 && !nivel3 && !nivel4 && !nivel5) return r;
   const lista = (l) => (Array.isArray(l) ? l.filter(ehObj) : []);
   const passa = (l, antes, campos, soIgual) => {
     const A = new Map(lista(antes).map((x) => [x.id, x]));
     lista(l).forEach((x) => { const a = A.get(x.id); if (a && (a.val === undefined || a.val === x.val || (!soIgual && a.desc === x.desc))) campos.forEach((c) => { if (a[c] !== undefined && x[c] === undefined) x[c] = a[c]; }); });
   };
   const voltam = (campos) => campos.forEach((c) => { const tem = new Set(lista(m[c]).map((x) => x.id)); m[c] = lista(m[c]).concat(lista(b[c]).filter((x) => !tem.has(x.id))); });
+  const todos = (l) => lista(l).flatMap((c) => lista(c.transactions));
+  const nosLancamentos = (campos) => Object.keys(r.db || {}).forEach((k) => passa(todos(r.db[k]), todos((base.db || {})[k]), campos));
+  if (nivel5) { passa(m.recorrentes, b.recorrentes, ['nomes']); passa(m.contas, b.contas, ['conferir']); nosLancamentos(['rk']); if (m.prefs && !m.prefs.menu && (b.prefs || {}).menu) m.prefs.menu = b.prefs.menu; }
   if (nivel4) { voltam(['historico', 'arquivo']); passa(m.tarefas, b.tarefas, ['nota']); }
   if (nivel3) {
     passa(m.contas, b.contas, ['meta', 'iniEm', 'iniDesc', 'inv', 'valores', 'debita']);
@@ -1208,9 +1228,13 @@ function devolverNovos(raw, base, falta = {}) {
   passa(m.contas, b.contas, ['limite', 'fecha', 'vence', 'desde', 'ajustes', 'banco', 'cor']);
   passa(m.transf, b.transf, ['fat', 'cof']);
   Object.keys(m.rendas || {}).forEach((k) => passa(m.rendas[k], (b.rendas || {})[k], ['rec']));
-  const todos = (l) => lista(l).flatMap((c) => lista(c.transactions));
-  Object.keys(r.db || {}).forEach((k) => passa(todos(r.db[k]), todos((base.db || {})[k]), ['fat', 'compra', 'rec']));
+  nosLancamentos(['fat', 'compra', 'rec']);
   return r;
+}
+async function lerCopia(nivel) {
+  const [chave, doc] = COPIAS[nivel], d = await cloudGet(doc);
+  if (d) return d.raw;
+  try { return ehObj(JSON.parse(LS.get(chave))) ? JSON.parse(LS.get(chave)) : null; } catch (e) { return null; }
 }
 /** Antes de a conta ganhar os campos novos, uma cópia de como ela estava. Fica a primeira, nunca é trocada. Devolve true se já havia uma. */
 async function guardarCopia(raw, nivel) {
@@ -1510,6 +1534,7 @@ function renderChrome() {
   $('#voltarBtn').hidden = VIEWS[ui.view].grupo !== 'dinheiro' || ui.view === 'dinheiro' || (ui.view === 'goals' && !ui.deDinheiro);      // Guardado também está no menu de baixo
   $$('[data-modulo]').forEach((el) => { el.hidden = !temModulo(el.dataset.modulo); });
   $$('[data-sem-modulo]').forEach((el) => { el.hidden = temModulo(el.dataset.semModulo); });
+  ordenarMenu();
   const paraHoje = tarefasDeHoje().length;
   $$('[data-conta-tarefas]').forEach((el) => { el.hidden = !paraHoje; el.textContent = paraHoje; });
   const name = fbUser ? (fbUser.displayName || fbUser.email || 'Você') : 'Você';
@@ -1523,6 +1548,57 @@ function renderChrome() {
   $('#privacyBtn').setAttribute('aria-pressed', String(priv));
   $('#themeBtn').innerHTML = icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon');
 }
+
+/* ─── Ordem do menu do computador ──────────────────────────────────── */
+/** Itens de cada grupo como vêm na página. */
+const menuPadrao = new Map();
+/** Põe o menu na ordem da pessoa, que fica na conta dela. Item que ela ainda não viu entra depois do vizinho de sempre. */
+function ordenarMenu() {
+  $$('[data-ordem]').forEach((g) => {
+    if (!menuPadrao.has(g)) menuPadrao.set(g, [...g.children]);
+    const padrao = menuPadrao.get(g), l = (data.prefs.menu || []).map((v) => padrao.find((el) => el.dataset.view === v)).filter(Boolean);
+    padrao.forEach((el, i) => { if (!l.includes(el)) l.splice(i ? l.indexOf(padrao[i - 1]) + 1 : 0, 0, el); });
+    if (l.some((el, i) => g.children[i] !== el)) g.append(...l);
+  });
+}
+/** Guarda a ordem que está na tela. */
+function guardarMenu() {
+  const views = (l) => l.map((el) => el.dataset.view), l = views($$('[data-ordem] > *')), antes = JSON.stringify(data.prefs.menu || []), snap = snapshot();
+  if (l.join() === views([...menuPadrao.values()].flat()).join()) delete data.prefs.menu; else data.prefs.menu = l;
+  if (JSON.stringify(data.prefs.menu || []) === antes) return;
+  save(); undoToast('Ordem do menu salva', snap);
+}
+let arrastado = null;
+document.addEventListener('dragstart', (e) => {
+  arrastado = e.target.closest ? e.target.closest('[data-ordem] > *') : null;
+  if (!arrastado) return;
+  e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', '');
+  arrastado.classList.add('arrastando');
+});
+document.addEventListener('dragover', (e) => {
+  if (!arrastado) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+  const el = e.target.closest('[data-ordem] > *');
+  if (!el || el === arrastado || el.parentNode !== arrastado.parentNode) return;
+  const r = el.getBoundingClientRect();
+  if (e.clientY > r.top + r.height / 2) el.after(arrastado); else el.before(arrastado);
+});
+document.addEventListener('drop', (e) => { if (arrastado) e.preventDefault(); });
+document.addEventListener('dragend', (e) => {
+  if (!arrastado) return;
+  arrastado.classList.remove('arrastando'); arrastado = null;
+  if (e.dataTransfer.dropEffect === 'none') ordenarMenu(); else guardarMenu();      // Esc: volta como estava
+});
+/** Sem mouse: Alt com a seta para cima ou para baixo. */
+document.addEventListener('keydown', (e) => {
+  const el = e.altKey && /^Arrow(Up|Down)$/.test(e.key) && e.target.closest && e.target.closest('[data-ordem] > *'), vizinho = el && (e.key === 'ArrowUp' ? el.previousElementSibling : el.nextElementSibling);
+  if (!el) return;
+  e.preventDefault();
+  if (!vizinho) return;
+  if (e.key === 'ArrowUp') vizinho.before(el); else vizinho.after(el);
+  el.focus(); guardarMenu();
+});
+
 const semConexaoHTML = () => `<section class="empty"><h3>Não consegui abrir seus dados</h3><p>Eles continuam guardados. Veja se a internet está funcionando.</p><div class="actions"><button class="btn btn-primary" data-act="tentar-nuvem">Tentar de novo</button></div></section>`;
 function renderView() {
   const el = $('#content');
@@ -2847,7 +2923,7 @@ function openSettings() {
       ${chaveHTML('Esconder os valores', '', `data-change="privacy" ${priv ? 'checked' : ''}`)}`)}
     ${secHTML('telas', 'O que aparece', `${mod('rotina') ? chaveHTML('Tarefas e hábitos', '', `data-change="modulo" data-pref="rotina" ${data.prefs.rotina ? 'checked' : ''}`) : ''}
       ${mod('regra') ? chaveHTML(`Regra ${r.N}/${r.D}/${r.P}`, 'Necessidades, desejos e guardar', `data-change="modulo" data-pref="regra" ${data.prefs.regra ? 'checked' : ''}`) : ''}
-      <button type="button" class="btn btn-secondary btn-sm" data-act="open-rule">Mudar a regra</button>`)}
+      <div class="settings-actions"><button type="button" class="btn btn-secondary btn-sm" data-act="open-rule">Mudar a regra</button>${data.prefs.menu ? '<button type="button" class="btn btn-secondary btn-sm" data-act="menu-padrao">Menu na ordem original</button>' : ''}</div>`)}
     ${autoSettingsHTML()}
     ${contasSettingsHTML()}
     ${regrasSettingsHTML()}
@@ -4004,6 +4080,7 @@ const ACTIONS = {
   'open-pix': () => { closePopover(); openPix(); },
   'copy-pix': () => { const done = () => toast('Chave Pix copiada!'); if (navigator.clipboard) navigator.clipboard.writeText(marca().pix).then(done, () => toast('Copie manualmente: ' + marca().pix, 'info')); else toast('Copie manualmente: ' + marca().pix, 'info'); },
   feedback: () => { closePopover(); window.open(`https://wa.me/${marca().whatsapp}?text=${encodeURIComponent(`Oi, ${marca().contato}! Tenho um feedback sobre o ${marca().completo}:`)}`, '_blank', 'noopener'); },
+  'menu-padrao': () => { delete data.prefs.menu; save(); renderChrome(); reopenSettings(); toast('Menu na ordem original', 'info'); },
   'clear-ignored': () => { data.ignorados = data.ignorados.filter((x) => !descartados().includes(x)); _extIndex = null; save(); reopenSettings(); toast('Os lançamentos descartados voltam a aparecer na próxima busca'); },
   'conta-add': () => {
     const nome = str(($('#newContaNome') || {}).value);

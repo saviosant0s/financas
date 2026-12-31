@@ -51,7 +51,7 @@ Onde aparece `{id}`, vale o id ou o nome (`/contas/Nubank`).
 | `GET /cofrinhos` e `/cofrinhos/{id}` | Saldo, meta (quanto falta e quanto guardar por mês) e histórico |
 | `GET /investimentos` e `/investimentos/{id}` | Valor atual, aplicado, quanto rendeu e histórico. No Tesouro, também preço, taxa e quantidade |
 | `GET /recorrencias` | O que entra e sai todo mês, e se já aconteceu. `?mes=` |
-| `GET /mes-que-vem` | Quanto entra, quanto já está comprometido e quanto fica livre. `?mes=` |
+| `GET /mes-que-vem` | Quanto entra, quanto já está comprometido e quanto fica livre. `?mes=`. O comprometido soma as faturas e, à parte, `recorrenciasNosCartoes` |
 | `GET /movimentos` | Extrato do mês. `?mes=` |
 | `GET /historico?ano=2026` | O que cada banco movimentou no ano, mês a mês. `?banco=` escolhe um |
 | `GET /tarefas` | Tarefas por fazer. `?feitas=1` traz as feitas |
@@ -61,6 +61,8 @@ Opções:
 
 - `?ate=2027-01-31` em `/saldos` e `/contas`: até que dia vai o saldo previsto (no máximo um ano). Sem ele, vai até o fim do mês.
 - `?limite=50` no histórico de conta, cofrinho e investimento (padrão 100, máximo 500).
+
+Na fatura, `total` é o valor oficial, igual ao do banco: compras e parcelas já lançadas. A recorrência que ainda não caiu vem em `recorrenciasPrevistas`, e `totalComRecorrencias` é a soma dos dois. Quando ela é cobrada, sai da previsão e entra no `total`.
 
 O saldo conta o que aconteceu até hoje. O que está anotado com um dia mais para a frente entra no saldo previsto.
 
@@ -119,10 +121,12 @@ A diferença entra no histórico como ajuste. Nada é apagado. Vale para cofrinh
 ### `POST /cartoes/{id}/fatura`: acertar o total da fatura
 
 ```json
-{ "total": 432.10, "mes": "2027-01" }
+{ "total": 432.10, "mes": "2027-01", "jaInclui": ["Spotify"] }
 ```
 
-`mes` é o do vencimento. Sem ele, vale a fatura aberta. As compras lançadas continuam, e a diferença fica guardada à parte.
+`total` é o que o banco mostra. `mes` é o do vencimento. Sem ele, vale a fatura aberta. As compras lançadas continuam, e a diferença fica guardada à parte.
+
+`jaInclui` (opcional) são as recorrências, por nome ou id, que já foram cobradas e estão nesse valor. Elas saem da previsão. As outras continuam previstas, fora do total.
 
 ### `POST /cartoes/{id}/pagamento`: pagar a fatura
 

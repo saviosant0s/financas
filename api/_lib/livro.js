@@ -59,14 +59,16 @@ function contaParaFora(c, ate) {
   return { id: c.id, nome: c.nome, saldo: s.val, saldoVemDoBanco: s.banco, atualizadoEm: s.banco ? s.em || null : null, previsto: { ate, saldo: p.final, menorSaldo: p.menor.val, menorSaldoEm: p.menor.date } };
 }
 const itemPrevisto = (i) => ({ data: i.date, ...(i.atraso ? { eraPara: i.atraso } : {}), nome: i.nome, valor: i.val, saldoDepois: i.saldo });
+const recsParaFora = (f) => f.recs.map((o) => ({ id: o.r.id, nome: o.r.desc, valor: o.r.val, data: o.date }));
+/** total é o oficial, igual ao do banco. A recorrência que ainda não caiu vem à parte. */
 function faturaParaFora(f, itens) {
-  return { cartao: nomeConta(f.c.id), mes: f.K, estado: f.estado, fecha: f.fecha || null, vence: f.vence || null, total: f.total, pago: f.pago, falta: f.falta, parcelas: f.parcelas, aindaVaiEntrar: f.previsto,
+  return { cartao: nomeConta(f.c.id), mes: f.K, estado: f.estado, fecha: f.fecha || null, vence: f.vence || null, total: f.total, pago: f.pago, falta: f.falta, parcelas: f.parcelas, aindaVaiEntrar: f.previsto, recorrenciasPrevistas: recsParaFora(f), totalComRecorrencias: f.comRecs,
     ...(itens ? { naoLancado: f.ajuste || 0, itens: f.itens.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).map((i) => ({ data: i.date || null, nome: nomeTx({ desc: i.desc, cat: i.cat || '' }), categoria: i.cat || null, valor: i.val, parcela: i.parc || null, previsto: !!i.previsto })), pagamentos: f.pagamentos.map((t) => ({ data: t.date, valor: t.val, saiuDe: nomeConta(t.de) })) } : {}) };
 }
 function cartaoParaFora(c) {
   const fats = faturasDo(c), aberta = fats.get(faturaDe(c, todayISO())), usado = c.limite ? limiteUsado(c, fats) : null, l = [...fats.values()].sort((a, b) => a.K.localeCompare(b.K));
   return { id: c.id, nome: c.nome, banco: c.banco || null, fechaNoDia: c.fecha || null, venceNoDia: c.vence || null, limite: c.limite || null, limiteUsado: usado, limiteLivre: c.limite ? round2(c.limite - usado) : null, pagaCom: nomeConta(c.debita),
-    faturaAberta: aberta ? faturaParaFora(aberta) : null, paraPagar: l.filter((f) => f.estado === 'fechada' || f.estado === 'atrasada').map((f) => faturaParaFora(f)), proximas: l.filter((f) => f.estado === 'futura' && f.total).map((f) => ({ mes: f.K, total: f.total, parcelas: f.parcelas })),
+    faturaAberta: aberta ? faturaParaFora(aberta) : null, paraPagar: l.filter((f) => f.estado === 'fechada' || f.estado === 'atrasada').map((f) => faturaParaFora(f)), proximas: l.filter((f) => f.estado === 'futura' && (f.total || f.tRecs)).map((f) => ({ mes: f.K, total: f.total, parcelas: f.parcelas, totalComRecorrencias: f.comRecs })),
     avisos: avisosDeCartao([c]).map((a) => ({ tipo: a.tipo, mes: a.f.K, data: a.dia, valor: a.f.falta })) };
 }
 function cofreParaFora(c) {
@@ -102,15 +104,15 @@ const LER = {
     return { ...contaParaFora(c, ate), previstos: projecao(ate, c).itens.map(itemPrevisto), movimentos: movimentosParaFora(c, q) };
   },
   saldos: (_, q) => {
-    const r = contasResumo(), k = currentKey(), ate = ateQuando(q), p = projecao(ate), m = camadasDoMes(k), aberto = round2(sum(cartoes(), (c) => (temDatas(c) ? sum([...faturasDo(c).values()].filter((f) => ['aberta', 'fechada', 'atrasada'].includes(f.estado)), (f) => f.falta) : Math.max(-contaSaldo(c).val, 0))));
-    return { hoje: todayISO(), contas: r.contas, guardado: r.guardado, investido: r.investido, faturasAbertas: aberto,
+    const r = contasResumo(), k = currentKey(), ate = ateQuando(q), p = projecao(ate), m = camadasDoMes(k), abertas = cartoes().filter(temDatas).flatMap((c) => [...faturasDo(c).values()].filter((f) => ['aberta', 'fechada', 'atrasada'].includes(f.estado))), aberto = round2(sum(abertas, (f) => f.falta) + sum(cartoes().filter((c) => !temDatas(c)), (c) => Math.max(-contaSaldo(c).val, 0)));
+    return { hoje: todayISO(), contas: r.contas, guardado: r.guardado, investido: r.investido, faturasAbertas: aberto, recorrenciasPrevistasNasFaturas: round2(sum(abertas, (f) => f.tRecs)),
       previsto: { ate, saldo: p.final, entra: p.entra, sai: p.sai, menorSaldo: p.menor.val, menorSaldoEm: p.menor.date, itens: p.itens.map(itemPrevisto) },
       mes: { mes: k, entra: m.renda, contasFixas: m.fixas, diaADia: m.dia, guardado: m.guardado, sobra: m.livre } };
   },
   cartoes: ([ref]) => (ref == null ? { cartoes: cartoes().map(cartaoParaFora) } : cartaoParaFora(achar(ref, cartoes(), 'o cartão'))),
   faturas: (_, q) => {
     const cs = q.cartao ? [achar(q.cartao, cartoes(), 'o cartão')] : cartoes(), mes = q.mes ? lerMes(q.mes) : '';
-    return { faturas: cs.flatMap((c) => { const fats = faturasDo(c); return mes ? [fats.get(mes) || faturaVazia(c, mes)] : [...fats.values()].filter((f) => f.estado !== 'antiga' && (f.total || f.pago)); }).sort((a, b) => a.K.localeCompare(b.K)).map((f) => faturaParaFora(f, !!mes)) };
+    return { faturas: cs.flatMap((c) => { const fats = faturasDo(c); return mes ? [fats.get(mes) || faturaVazia(c, mes)] : [...fats.values()].filter((f) => f.estado !== 'antiga' && (f.total || f.pago || f.tRecs)); }).sort((a, b) => a.K.localeCompare(b.K)).map((f) => faturaParaFora(f, !!mes)) };
   },
   cofrinhos: ([ref], q) => {
     if (ref == null) return { total: contasResumo().guardado, cofrinhos: cofrinhos().map(cofreParaFora) };
@@ -127,6 +129,7 @@ const LER = {
     const K = lerMes(q.mes, shiftKey(currentKey(), 1)), m = contaDoMes(K);
     if (Math.abs(monthsBetween(currentKey(), K)) > MESES_MAX) recusar(400, `"mes" vai no máximo ${MESES_MAX} meses para cada lado.`);
     return { mes: K, entra: m.entra, comprometido: m.sai, livre: round2(m.entra - m.sai), faturas: m.faturas.map((f) => ({ cartao: nomeConta(f.c.id), valor: f.falta, vence: f.vence || null })),
+      recorrenciasNosCartoes: m.nosCartoes.map((f) => ({ cartao: nomeConta(f.c.id), valor: f.tRecs, vence: f.vence || null, recorrencias: recsParaFora(f) })),
       contas: m.recs.map((o) => ({ nome: o.r.desc, valor: o.r.val, data: o.date })).concat(m.fixas.map((f) => ({ nome: f.cat, valor: f.falta, data: f.vence || null }))), parcelasForaDoCartao: m.tParc, jaAnotado: m.ja };
   },
   movimentos: (_, q) => {
@@ -212,7 +215,12 @@ const ESCREVER = {
     if (!['fatura', 'pagamento'].includes(acao)) recusar(404, 'Este endereço não existe.');
     if (!temDatas(c)) recusar(409, 'Este cartão ainda não tem o dia que fecha e o dia que vence. Complete no app.');
     const deve = [...faturasDo(c).values()].filter((f) => f.estado === 'fechada' || f.estado === 'atrasada').map((f) => f.K).sort()[0], aberta = faturaDe(c, todayISO());
-    if (acao === 'fatura') { const K = lerMes(b.mes, aberta); acertarFatura(c, K, lerValor(b.total, 'total', true)); return faturaParaFora(faturasDo(c).get(K) || faturaVazia(c, K)); }
+    if (acao === 'fatura') {
+      const K = lerMes(b.mes, aberta), recs = (faturasDo(c).get(K) || faturaVazia(c, K)).recs, inclui = b.jaInclui == null ? [] : [].concat(b.jaInclui).map((x) => achar(x, recs.map((o) => ({ id: o.r.id, nome: o.r.desc, o })), 'a recorrência prevista nesta fatura').o);
+      new Set(inclui).forEach((o) => confirmarRec(o.r, o.k, { date: o.date }));
+      acertarFatura(c, K, lerValor(b.total, 'total', true));
+      return faturaParaFora(faturasDo(c).get(K) || faturaVazia(c, K));
+    }
     const K = lerMes(b.mes, deve || aberta), f = faturasDo(c).get(K) || faturaVazia(c, K), val = b.valor == null ? f.falta : lerValor(b.valor), de = contaOpcional(b.conta, false) || contaById(c.debita) || null;
     if (!val) recusar(409, 'Esta fatura não tem nada para pagar.');
     if (de) semDinheiro(de.id, val);
@@ -266,14 +274,14 @@ ESCREVER.historico = ([], b) => {
 
 /* ─── Porta de entrada ─────────────────────────────────────────────── */
 function atender(entrada) {
-  const { metodo, rota, q, corpo, campos, precos } = JSON.parse(entrada), [nome, ...resto] = rota, mapa = metodo === 'GET' ? LER : ESCREVER;
+  const { metodo, rota, q, corpo, campos, precos, copia } = JSON.parse(entrada), [nome, ...resto] = rota, mapa = metodo === 'GET' ? LER : ESCREVER;
   try {
     if (!Object.prototype.hasOwnProperty.call(mapa, nome) || nome === 'guardado' || resto.length > (metodo === 'GET' ? 1 : 2) || (metodo !== 'GET' && resto.length && !['contas', 'cartoes', 'cofrinhos', 'investimentos', 'tarefas'].includes(nome)) || (nome === 'tarefas' && resto.length === 1) || (resto.length && metodo === 'GET' && !['contas', 'cartoes', 'cofrinhos', 'investimentos'].includes(nome)) || (resto.length !== 2 && ['cofrinhos', 'investimentos', 'contas', 'cartoes'].includes(nome) && metodo !== 'GET')) recusar(404, 'Este endereço não existe. Veja o API.md.');
     const raw = fromFS(campos);
     if (isLegacy(raw)) recusar(409, 'Abra o app uma vez para atualizar os seus dados.');
     // Um aparelho com a versão antiga pode ter gravado sem os campos novos: marca como incompleta e deixa o app devolver
     const esq = num((raw.meta || {}).esq);
-    data = deserialize(esq < ESQ ? devolverNovos(raw, null, { 2: esq < 2, 3: esq < 3, 4: true }) : raw);
+    data = deserialize(esq < ESQ ? devolverNovos(raw, null, { 2: esq < 2, 3: esq < 3, 4: esq < 4, 5: esq === 4.5 || !!copia, copia: copia ? fromFS(copia) : null }) : raw);
     fbUser = { uid: 'api' };
     // Preço do Tesouro de hoje, se já saiu depois da última vez que o app abriu
     (precos || []).forEach((p) => data.contas.forEach((c) => { if (ehTesouro(c) && c.inv.titulo === p.titulo && c.inv.venc === p.venc && p.em > (c.inv.puEm || '')) Object.assign(c.inv, { pu: p.venda, puEm: p.em, taxa: p.taxa }); }));

@@ -332,8 +332,12 @@ function projecao(ate, c) {
     importadasNoMes(k).forEach((p) => { if (k > cur && !ehCartao(p.conta)) por(fimDoMes(k), nomeTx({ desc: p.desc, cat: '' }), -p.val, p.conta); });
   });
   parcelasFuturas().forEach((p) => { if (!ehCartao(p.x.conta)) por(p.date, `${p.x.desc}, ${p.i} de ${p.x.n}`, -p.val, p.x.conta, `data-act="compra-ver" data-id="${esc(p.x.id)}"`); });
-  // Faturas: saem da conta escolhida no cartão
-  cartoes().filter(temDatas).forEach((x) => faturasDo(x).forEach((f) => { if (f.falta > 0 && !['paga', 'antiga'].includes(f.estado)) por(f.vence, `Fatura ${x.nome}`, -f.falta, x.debita, `data-act="fat-ver" data-id="${esc(x.id)}" data-f="${f.K}"`); }));
+  // Faturas e o que ainda deve cair nelas: saem da conta escolhida no cartão
+  cartoes().filter(temDatas).forEach((x) => faturasDo(x).forEach((f) => {
+    const at = `data-act="fat-ver" data-id="${esc(x.id)}" data-f="${f.K}"`;
+    if (f.falta > 0 && !['paga', 'antiga'].includes(f.estado)) por(f.vence, `Fatura ${x.nome}`, -f.falta, x.debita, at);
+    if (f.tRecs > 0) por(f.vence, `Previsto cair no ${x.nome}`, -f.tRecs, x.debita, at);
+  }));
   itens.sort((a, b) => a.date.localeCompare(b.date) || b.val - a.val);
   let s = hoje, menor = { val: hoje, date: h };
   itens.forEach((i) => { s = round2(s + i.val); i.saldo = s; });

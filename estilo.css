@@ -259,6 +259,9 @@ button.linha-bloco:hover, .duo button:hover { background: var(--surface-3); }
 .cartao .lbl { display: flex; align-items: center; gap: 4px; font-size: 17px; }
 .cartao .num { display: block; font-size: min(46px, 12.5vw); font-weight: 700; line-height: 1.1; letter-spacing: -.03em; }
 .cartao .sub { display: block; font-size: 16px; margin-top: 2px; }
+/* O total com o que ainda deve cair: sempre abaixo do valor oficial e menor que ele */
+.recs { display: block; margin-top: 4px; font-size: 17px; }
+.abre .recs { color: var(--text-2); }
 .cartao .btn { margin-top: 14px; background: var(--on-h); color: var(--h); }
 [data-theme="dark"] .cartao .btn { color: #1b0b12; }
 .cartao.cor { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-h) 14%, transparent); }
@@ -426,6 +429,9 @@ button.camada:hover { filter: brightness(1.05); }
 .lugar .val { font-size: 17px; font-weight: 600; white-space: nowrap; }
 .lugar .bar { grid-column: 1 / -1; height: 12px; background: none; }
 .lugar .bar-fill { background: color-mix(in srgb, var(--l2) 42%, var(--surface-3)); }
+.lugar .com-recs { grid-column: 1 / -1; margin-top: -5px; font-size: 14px; color: var(--text-3); }
+.lugar .bar-recs { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--text) 30%, var(--surface)) 0 2px, var(--surface-3) 2px 6px); }
+.lugar .bar-recs + .bar-fill { position: relative; }
 .lugar:first-child .nome, .lugar:first-child .val { font-weight: 700; font-size: 19px; }
 .lugar:first-child .bar-fill { background: var(--l2); }
 .lugar:hover .nome { text-decoration: underline; text-underline-offset: 3px; }
@@ -617,6 +623,10 @@ table.data td.dim { color: var(--text-3); }
 .nav-item:hover { background: var(--surface-3); }
 .nav-item[aria-current="page"] { background: var(--c1); color: var(--on1); }
 .nav-item .conta-n { margin-left: auto; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 7px; display: grid; place-items: center; background: var(--ac); color: var(--on-accent); font-size: 14px; font-weight: 600; }
+/* Dá para arrastar: os pontinhos aparecem com o mouse em cima */
+.sidebar [data-ordem] .nav-item:hover::after { content: ''; flex: 0 0 auto; margin-left: auto; width: 9px; height: 15px; background: radial-gradient(circle, currentColor 1.4px, transparent 1.8px) 0 0 / 4.5px 5px; opacity: .55; cursor: grab; }
+.sidebar .nav-item .conta-n:not([hidden]) { order: 1; }
+.nav-item.arrastando { background: var(--surface-3); opacity: .5; }
 .badge-pro { font-size: 12px; font-weight: 700; padding: 1px 6px; border-radius: 5px; background: var(--c2); color: var(--on2); }
 .sidebar-foot { margin-top: auto; display: flex; flex-direction: column; gap: 8px; padding-top: 16px; }
 .user-card { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: var(--r-sm); width: 100%; text-align: left; }
@@ -844,7 +854,7 @@ table.data td.dim { color: var(--text-3); }
   .sidebar .brand > div, .nav-label, .nav-item span, .user-meta { display: none; }
   .sidebar .brand { padding: 4px 6px 18px; }
   .nav-item { justify-content: center; padding: 0; width: 52px; min-height: 48px; }
-  .nav-item .conta-n { display: none; }
+  .nav-item .conta-n, .sidebar [data-ordem] .nav-item:hover::after { display: none; }
   .nav-group + .nav-label + .nav-group { margin-top: 14px; }
   .casa { grid-template-columns: minmax(0, 1fr); max-width: 640px; }
   .so-largo { display: none; }

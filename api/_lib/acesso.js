@@ -72,9 +72,9 @@ async function lerDoc(s, doc) {
   const d = await firestore(s, nomeDoc(s.uid, doc));
   return d && d.fields ? { campos: d.fields, versao: d.updateTime } : null;
 }
-/** Grava um ou mais documentos de uma vez: ou vai tudo, ou nada. mascara = só estes campos. */
-const gravarDocs = (s, docs) => firestore(s, `${RAIZ}:commit`, { method: 'POST', body: JSON.stringify({ writes: docs.map(({ doc, campos, versao, mascara }) => ({
-  update: { name: nomeDoc(s.uid, doc), fields: campos }, ...(mascara ? { updateMask: { fieldPaths: mascara } } : {}), ...(versao ? { currentDocument: { updateTime: versao } } : {}) })) }) });
+/** Grava um ou mais documentos de uma vez: ou vai tudo, ou nada. mascara = só estes campos. nova = só se ainda não existir. */
+const gravarDocs = (s, docs) => firestore(s, `${RAIZ}:commit`, { method: 'POST', body: JSON.stringify({ writes: docs.map(({ doc, campos, versao, mascara, nova }) => ({
+  update: { name: nomeDoc(s.uid, doc), fields: campos }, ...(mascara ? { updateMask: { fieldPaths: mascara } } : {}), ...(versao ? { currentDocument: { updateTime: versao } } : nova ? { currentDocument: { exists: false } } : {}) })) }) });
 
 /** Valores simples do documento de acessos. */
 const paraFS = (v) => (v === null ? { nullValue: null } : typeof v === 'number' ? { doubleValue: v } : typeof v === 'object' ? { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, paraFS(x)])) } } : { stringValue: String(v) });
