@@ -53,6 +53,7 @@ function diasMarcados(meses) {
   const m = new Set(), h = todayISO();
   if (temModulo('rotina')) data.tarefas.forEach((t) => { if (!t.feita && t.data) m.add(t.data < h ? h : t.data); });
   meses.forEach((k) => contasFixas(k).forEach((f) => { if (!f.ok && f.vence) m.add(f.vence < h && k === currentKey() ? h : f.vence); }));
+  if (atrasadasDeAntes().length) m.add(h);
   return m;
 }
 function agendaHTML() {
@@ -74,9 +75,9 @@ function diaHTML(d) {
   const h = todayISO(), k = d.slice(0, 7), rotina = temModulo('rotina'), sem = DIAS_LONGOS[isoToDate(d).getDay()];
   const titulo = d === h ? `Hoje, ${sem}` : `${sem[0].toUpperCase()}${sem.slice(1)}, dia ${+d.slice(8)}`;
   // Conta atrasada e tarefa atrasada aparecem em hoje, com o dia em que eram
-  const contas = contasFixas(k).filter((f) => !f.ok && f.vence && (f.vence === d || (d === h && f.vence < h))).sort((a, b) => a.vence.localeCompare(b.vence));
+  const contas = contasFixas(k).filter((f) => !f.ok && f.vence && (f.vence === d || (d === h && f.vence < h))).concat(d === h ? atrasadasDeAntes() : []).sort((a, b) => a.vence.localeCompare(b.vence));
   const tarefas = !rotina ? [] : data.tarefas.filter((t) => (t.feita ? t.feita === d : t.data === d || (d === h && t.data && t.data < h))).sort((a, b) => !!a.feita - !!b.feita || ordemTarefa(a, b));
-  const MAX = 5, listaC = contas.slice(0, MAX).map((f) => contaFixaHTML(f, f.vence < d ? `dia ${f.dia}` : '')).join('');
+  const MAX = 5, listaC = contas.slice(0, MAX).map((f) => contaFixaHTML(f, f.vence < d ? (f.k === k ? `dia ${+f.vence.slice(8)}` : fmtDateShort(f.vence)) : '')).join('');
   const maisC = contas.length > MAX ? `<button class="link-btn" data-act="go-budget">Mais ${contas.length - MAX} contas</button>` : '';
   const nova = rotina ? `<form class="ag-nova" data-form="tarefa-dia" autocomplete="off"><span class="mais-i" aria-hidden="true">${icon('plus')}</span><input name="txt" maxlength="200" placeholder="Nova tarefa" aria-label="Nova tarefa para este dia" enterkeyhint="done"><button class="btn btn-primary btn-sm" type="submit">Pôr</button></form>` : '';
   const habs = rotina && d <= h && data.habitos.length ? `<div class="ag-bloco"><div class="section-label">Hábitos</div><div class="habs">${data.habitos.map((x) => habHTML(x, d)).join('')}</div></div>` : '';

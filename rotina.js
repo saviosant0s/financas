@@ -55,11 +55,14 @@ function viewTarefas() {
     ${feitas.length ? `<div class="section"><button class="tx-toggle" data-act="tf-feitas" aria-expanded="${!!ui.tfFeitas}">${icon('chev-r', 'i-sm')}Feitas</button>${ui.tfFeitas ? feitas.slice(0, 40).map((t) => tarefaHTML(t)).join('') : ''}</div>` : ''}`;
 }
 function criarTarefa(txt, o = {}) {
-  data.tarefas.push({ id: newId(), txt: str(txt).slice(0, 200), area: o.area || '', data: isISO(o.data) ? o.data : '', feita: '', rep: o.data && o.rep ? o.rep : '' });
+  const t = { id: newId(), txt: str(txt).slice(0, 200), area: o.area || '', data: isISO(o.data) ? o.data : '', feita: '', rep: o.data && o.rep ? o.rep : '' };
+  if (t.rep === 'mes') t.dia = o.dia || +t.data.slice(8);
+  data.tarefas.push(t);
+  return t;
 }
 /** Próxima data de uma tarefa que se repete (sempre depois de hoje). */
-function proximaData(iso, rep) {
-  const h = todayISO(), dia = +iso.slice(8);
+function proximaData(iso, rep, dia = +iso.slice(8)) {
+  const h = todayISO();
   let d = iso;
   for (let i = 0; i < 400 && (d <= h || d === iso); i++) {
     if (rep === 'semana') d = somaDias(d, 7);
@@ -71,10 +74,17 @@ function concluirTarefa(id) {
   const t = data.tarefas.find((x) => x.id === id);
   if (!t) return;
   const snap = snapshot();
-  if (t.feita) { t.feita = ''; save(); renderAll(); return; }
+  if (t.feita) {
+    t.feita = '';
+    // Reabriu uma que se repete: a próxima, que nasceu quando esta foi feita, volta a ser esta
+    const p = t.prox && data.tarefas.find((x) => x.id === t.prox && !x.feita);
+    if (p) { t.rep = p.rep; if (p.dia) t.dia = p.dia; data.tarefas = data.tarefas.filter((x) => x !== p); }
+    delete t.prox;
+    save(); renderAll(); return;
+  }
   t.feita = todayISO();
   let msg = 'Feito!';
-  if (t.rep && t.data) { const prox = proximaData(t.data, t.rep); criarTarefa(t.txt, { area: t.area, data: prox, rep: t.rep }); t.rep = ''; msg = `Feito! A próxima ficou para ${fmtDateShort(prox)}.`; }
+  if (t.rep && t.data) { const prox = proximaData(t.data, t.rep, t.dia); t.prox = criarTarefa(t.txt, { area: t.area, data: prox, rep: t.rep, dia: t.dia }).id; t.rep = ''; delete t.dia; msg = `Feito! A próxima ficou para ${fmtDateShort(prox)}.`; }
   save(); renderAll(); undoToast(msg, snap);
 }
 function editarTarefa(id) {
@@ -177,7 +187,7 @@ Object.assign(ACTIONS, {
 });
 Object.assign(FORMS, {
   tarefa: (f) => { const txt = str(f.txt.value); if (!txt) { markInvalid(f.txt); return; } const rep = f.rep.value; criarTarefa(txt, { area: nova.area, data: nova.data || (rep ? todayISO() : ''), rep }); save(); renderAll(); focoNova(); },
-  'tarefa-editar': (f) => { const t = data.tarefas.find((x) => x.id === +f.dataset.id), txt = str(f.txt.value); if (!t) return; if (!txt) { markInvalid(f.txt); return; } t.txt = txt; t.data = isISO(f.data.value) ? f.data.value : ''; t.area = f.area.value; t.rep = t.data ? f.rep.value : ''; save(); closeModal('tarefa'); renderAll(); },
+  'tarefa-editar': (f) => { const t = data.tarefas.find((x) => x.id === +f.dataset.id), txt = str(f.txt.value); if (!t) return; if (!txt) { markInvalid(f.txt); return; } const d0 = t.data; t.txt = txt; t.data = isISO(f.data.value) ? f.data.value : ''; t.area = f.area.value; t.rep = t.data ? f.rep.value : ''; if (t.rep !== 'mes') delete t.dia; else if (!t.dia || t.data !== d0) t.dia = +t.data.slice(8); save(); closeModal('tarefa'); renderAll(); },
   areas: (f) => {
     const l = [...new Set(f.txt.value.split('\n').map(str).filter(Boolean))].slice(0, 20);
     data.areas = l.length ? l : null; if (!areas().includes(nova.area)) nova.area = '';

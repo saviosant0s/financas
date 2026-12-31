@@ -398,6 +398,7 @@ function normalizeData(d) {
         if (str(t.ext)) tx.ext = str(t.ext);
         if (str(t.conta)) tx.conta = str(t.conta);
         if (t.pg) tx.pg = true;                                     // lançado ao marcar a conta como paga
+        if (t.mao) tx.mao = true;                                   // anotado à mão no dia
         if (/^\d+\/\d+$/.test(str(t.parc))) tx.parc = str(t.parc);   // parcela do cartão, ex.: 3/10
         if (!tx.id || usedTx.has(tx.id)) fixIds.push(tx); else usedTx.add(tx.id);
         return tx;
@@ -496,13 +497,15 @@ function normalizeData(d) {
   out.diario = [...new Set((Array.isArray(d.diario) ? d.diario : []).filter(isISO))].sort().slice(-400);
   // Limites combinados no raio-x para um mês: { 'YYYY-MM': [{ cat, de: média antes, para: limite }] }
   Object.entries(d.combinados || {}).forEach(([k, arr]) => {
-    const list = (Array.isArray(arr) ? arr : []).filter((c) => c && str(c.cat) && num(c.para) >= 0).map((c) => ({ cat: str(c.cat), de: round2(num(c.de)), para: round2(num(c.para)) }));
+    const list = (Array.isArray(arr) ? arr : []).filter((c) => c && str(c.cat) && num(c.para) >= 0).map((c) => ({ cat: str(c.cat), de: round2(num(c.de)), para: round2(num(c.para)), ...(c.antes === undefined ? {} : { antes: c.antes === null ? null : round2(num(c.antes)) }) }));
     if (isKey(k) && list.length) out.combinados[k] = list;
   });
   // Tarefas: { id, txt, area, data: dia ou '', feita: dia em que foi feita ou '', rep: '' | 'semana' | 'mes' }
   const usedTk = new Set();
   const tarefas = (Array.isArray(d.tarefas) ? d.tarefas : []).filter((t) => t && str(t.txt)).map((t) => {
     const o = { id: see(t.id), txt: str(t.txt).slice(0, 200), area: str(t.area), data: isISO(t.data) ? t.data : '', feita: isISO(t.feita) ? t.feita : '', rep: ['semana', 'mes'].includes(t.rep) ? t.rep : '' };
+    if (o.rep === 'mes' && num(t.dia) >= 1 && num(t.dia) <= 31) o.dia = Math.round(num(t.dia));   // dia 31 continua 31 depois de fevereiro
+    if (o.feita && num(t.prox)) o.prox = num(t.prox);                                             // a cópia que nasceu quando esta foi concluída
     if (!o.id || usedTk.has(o.id)) fixIds.push(o); else usedTk.add(o.id);
     return o;
   });
@@ -555,10 +558,10 @@ function migrateLegacy(raw) {
   }));
   return normalizeData(d);
 }
-function serialize() {
+function serialize(d = data) {
   return {
-    v: 3, updatedAt: data.updatedAt, db: data.db, objetivos: data.objetivos,
-    meta: { rendas: data.rendas, periodos: data.periodos, rulePcts: data.rulePcts, conexoes: data.conexoes, contas: data.contas, regras: data.regras, transf: data.transf, pendentes: data.pendentes, ignorados: data.ignorados, planejados: data.planejados, prefs: data.prefs, diario: data.diario, combinados: data.combinados, tarefas: data.tarefas, areas: data.areas, habitos: data.habitos, guia: data.guia }
+    v: 3, updatedAt: d.updatedAt, db: d.db, objetivos: d.objetivos,
+    meta: { rendas: d.rendas, periodos: d.periodos, rulePcts: d.rulePcts, conexoes: d.conexoes, contas: d.contas, regras: d.regras, transf: d.transf, pendentes: d.pendentes, ignorados: d.ignorados, planejados: d.planejados, prefs: d.prefs, diario: d.diario, combinados: d.combinados, tarefas: d.tarefas, areas: d.areas, habitos: d.habitos, guia: d.guia }
   };
 }
 function deserialize(raw) {
@@ -828,7 +831,7 @@ function loadLocal() {
   return null;
 }
 function clearLocalData() {
-  ['fin-v3', 'fin-db', 'fin-obj', 'fin-meta', 'fbSession', 'fin-ai-key'].forEach((k) => LS.del(k));
+  ['fin-v3', 'fin-db', 'fin-obj', 'fin-meta', 'fbSession', 'fin-ai-key', BASE_KEY, ENVIOS_KEY].forEach((k) => LS.del(k));
 }
 
 /* ─── Firebase (REST, sem SDK) ─────────────────────────────────────── */
@@ -887,21 +890,34 @@ async function fsFetch(url, opts = {}, retry = true) {
   }
   return res;
 }
+/** Lê o documento: { raw, versao }, ou null se a conta ainda não tem nada na nuvem. */
 async function cloudGet() {
   const res = await fsFetch(fsUrl());
   if (res.status === 404) return null;
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const doc = await res.json();
-  return doc && doc.fields ? fromFS(doc.fields) : null;
+  return doc && doc.fields ? { raw: fromFS(doc.fields), versao: doc.updateTime || null } : null;
 }
-async function cloudPut(payload, url = fsUrl(), keepalive = false) {
-  const body = JSON.stringify({ fields: toFS(payload) });
-  const res = await fsFetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body, keepalive: keepalive && body.length < 60000 });
-  if (!res.ok) throw new Error('HTTP ' + res.status);
+/** Grava e devolve a versão que ficou. cond = o que se espera achar lá; e.conflito = a nuvem mudou desde a última leitura. */
+async function cloudPut(payload, { doc = 'financas', cond, keepalive = false } = {}) {
+  const [raiz, resto] = fsBase().split('/documents/'), name = `${raiz.slice(raiz.indexOf('projects/'))}/documents/${resto}/data/${doc}`;
+  const body = JSON.stringify({ writes: [{ update: { name, fields: toFS(payload) }, ...(cond ? { currentDocument: cond } : {}) }] });
+  const res = await fsFetch(`${raiz}/documents:commit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: keepalive && body.length < 60000 });
+  const d = await res.json().catch(() => null);
+  if (res.ok) return (d && d.writeResults && d.writeResults[0].updateTime) || null;
+  const e = new Error('HTTP ' + res.status);
+  e.conflito = /FAILED_PRECONDITION|ALREADY_EXISTS|NOT_FOUND|ABORTED/.test((d && d.error && d.error.status) || '');
+  throw e;
 }
 
 /* ─── Sincronização ────────────────────────────────────────────────── */
-let pushTimer = null, pushing = false, pendingPush = false, lastPull = 0;
+/* A conta inteira é um documento só na nuvem. Para um aparelho não apagar o que o outro anotou, cada envio
+   diz qual versão ele conhece. Se a nuvem mudou nesse meio-tempo, as duas partes são juntadas e aí sim vão. */
+const BASE_KEY = 'fin-nuvem', ENVIOS_KEY = 'fin-envios';
+let pushTimer = null, pushing = false, pendingPush = false, lastPull = 0, semConexao = false;
+/** lida: já li a nuvem nesta visita. versao: '' = não existe ainda. base: como ela estava. envios: horários ainda sem resposta. */
+const nuvemNova = () => ({ lida: false, versao: null, base: null, envios: [] });
+let nuvem = nuvemNova();
 
 function setSync(state, text) {
   $$('[data-sync]').forEach((el) => { el.dataset.state = state; });
@@ -911,7 +927,7 @@ function setSync(state, text) {
 let DEMO = false;
 /** Persiste localmente e agenda o envio para a nuvem. */
 function save(opts = {}) {
-  data.updatedAt = Date.now();
+  data.updatedAt = Math.max(Date.now(), num(data.updatedAt) + 1);
   _memory = null;
   if (DEMO) return;
   saveLocal();
@@ -921,91 +937,191 @@ function save(opts = {}) {
   clearTimeout(pushTimer);
   pushTimer = setTimeout(pushNow, opts.immediate ? 0 : 900);
 }
+const guardarBase = () => { LS.set(BASE_KEY, JSON.stringify({ owner: fbUser.uid, base: nuvem.base })); LS.set(ENVIOS_KEY, JSON.stringify(nuvem.envios)); };
+function lerBase(uid) {
+  try { const o = JSON.parse(LS.get(BASE_KEY) || 'null'); if (o && o.owner === uid) return { base: o.base, envios: JSON.parse(LS.get(ENVIOS_KEY) || '[]') }; } catch (e) { /* começa sem base */ }
+  return {};
+}
+async function enviar(keepalive) {
+  const n = nuvem, p = JSON.parse(snapshot());
+  n.envios = n.envios.concat(p.updatedAt).slice(-20);
+  LS.set(ENVIOS_KEY, JSON.stringify(n.envios));
+  const versao = await cloudPut(p, { keepalive, cond: n.versao ? { updateTime: n.versao } : n.versao === '' ? { exists: false } : undefined });
+  if (n !== nuvem) return;                      // saiu da conta enquanto enviava
+  n.versao = versao; n.base = p; n.envios = [];
+  guardarBase();
+}
+/**
+ * Lê a nuvem e acerta com o que está neste aparelho, sem gravar lá.
+ * Devolve { enviar: ficou algo daqui para mandar, mudou: chegou algo de lá, nova, legado }.
+ */
+async function acertarComNuvem() {
+  const n = nuvem, doc = await cloudGet();
+  if (n !== nuvem) throw new Error('A conta mudou');
+  if (doc && doc.versao && doc.versao === n.versao) { n.lida = true; return {}; }
+  const r = { enviar: false, mudou: false, nova: !doc, legado: !!doc && isLegacy(doc.raw) };
+  if (r.legado) { await backupLegacyCloud(doc.raw); if (n !== nuvem) throw new Error('A conta mudou'); }
+  n.lida = true; n.versao = doc ? doc.versao : '';
+  if (!doc) { n.base = null; n.envios = []; r.enviar = true; return r; }
+  const de = deserialize(doc.raw), dela = JSON.parse(JSON.stringify(serialize(de)));
+  const aqui = num(data.updatedAt), la = num(de.updatedAt);
+  const semNovidadeLa = n.envios.includes(la) || (n.base ? num(n.base.updatedAt) === la : aqui > la);
+  const semNovidadeAqui = !aqui || aqui === la || !n.base || num(n.base.updatedAt) === aqui;
+  if (aqui && semNovidadeLa) r.enviar = aqui !== la;
+  else if (semNovidadeAqui) { data = de; r.mudou = true; }
+  else { data = juntarContas(n.base, JSON.parse(snapshot()), dela); data.updatedAt = Math.max(Date.now(), aqui, la) + 1; r.enviar = r.mudou = true; }
+  if (r.legado) r.enviar = true;
+  n.base = dela; n.envios = [];
+  _memory = null; _extIndex = null;
+  saveLocal(); guardarBase();
+  return r;
+}
+function chegouDeFora() { aplicarMarca(); renderAll(); refreshOpenModals(); toast('Dados atualizados de outro aparelho', 'info'); }
+const avisarFalha = () => setSync('error', navigator.onLine === false ? 'Offline · salvo no aparelho' : 'Falha ao sincronizar');
 async function pushNow() {
-  if (!fbUser || !fbIdToken) return;
-  if (pushing) { clearTimeout(pushTimer); pushTimer = setTimeout(pushNow, 500); return; }
+  if (!fbUser) return;
+  clearTimeout(pushTimer);
+  if (pushing) { pushTimer = setTimeout(pushNow, 500); return; }
+  if (!nuvem.lida) return primeiraLeitura();    // nada vai para a nuvem antes de saber o que tem lá
+  const n = nuvem;
   pushing = true; pendingPush = false;
   try {
-    await cloudPut(serialize());
-    setSync('ok', 'Sincronizado');
+    for (let vez = 0; ; vez++) {
+      try { await enviar(); break; }
+      catch (e) {
+        if (!e.conflito || vez > 3 || n !== nuvem) throw e;
+        const r = await acertarComNuvem();
+        if (r.mudou) chegouDeFora();
+        if (!r.enviar) break;
+        pendingPush = false;
+      }
+    }
+    if (!pendingPush) setSync('ok', 'Sincronizado');
   } catch (e) {
-    pendingPush = true;
-    setSync('error', navigator.onLine === false ? 'Offline · salvo no aparelho' : 'Falha ao sincronizar');
-    clearTimeout(pushTimer);
-    pushTimer = setTimeout(pushNow, 15000);
+    if (n === nuvem) {
+      pendingPush = true;
+      avisarFalha();
+      clearTimeout(pushTimer);
+      pushTimer = setTimeout(pushNow, 15000);
+    }
   } finally { pushing = false; }
 }
 function flushOnHide() {
-  if (!pendingPush || !fbUser || !fbIdToken) return;
+  if (!pendingPush || !fbUser || !fbIdToken || pushing || !nuvem.lida) return;
   clearTimeout(pushTimer);
-  pendingPush = false;
-  cloudPut(serialize(), fsUrl(), true).catch(() => { pendingPush = true; });
+  pushing = true; pendingPush = false;
+  enviar(true).then(() => setSync('ok', 'Sincronizado')).catch(() => { pendingPush = true; }).finally(() => { pushing = false; });
 }
 /** Traz alterações feitas em outro aparelho (ao voltar para a aba). */
 async function pullIfNewer() {
-  if (!fbUser || !fbIdToken || !booted || pendingPush || pushing) return;
-  if (Date.now() - lastPull < 20000) return;
+  if (pendingPush) { pushNow(); return; }
+  if (!fbUser || !nuvem.lida || pushing || Date.now() - lastPull < 20000) return;
   lastPull = Date.now();
-  try {
-    const raw = await cloudGet();
-    if (!raw || isLegacy(raw)) return;
-    if (num(raw.updatedAt) > data.updatedAt) {
-      data = deserialize(raw);
-      _memory = null;
-      saveLocal();
-      renderAll();
-      toast('Dados atualizados de outro aparelho', 'info');
-    }
-  } catch (e) { /* silencioso */ }
+  pushing = true;
+  try { const r = await acertarComNuvem(); if (r.mudou) chegouDeFora(); if (r.enviar) save(); }
+  catch (e) { /* silencioso */ } finally { pushing = false; }
+}
+
+/* ─── Juntar o que mudou em dois aparelhos ─────────────────────────── */
+const ehObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+function igual(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a);
+  return ka.length === Object.keys(b).length && ka.every((k) => k in b && igual(a[k], b[k]));
+}
+const chaveDe = (x) => (ehObj(x) ? 'o' + (x.id || x.ext || [x.m, x.kind, x.k, x.cat].join('|')) : 'v' + x);
+/** antes = como estava, meu = este aparelho, seu = nuvem. Se os dois mexeram na mesma coisa, vale este aparelho. */
+function juntar(antes, meu, seu) {
+  if (igual(meu, seu) || igual(seu, antes)) return meu;
+  if (igual(meu, antes)) return seu;
+  if (Array.isArray(meu) && Array.isArray(seu)) {
+    const mapa = (l) => new Map((Array.isArray(l) ? l : []).map((x) => [chaveDe(x), x])), A = mapa(antes), M = mapa(meu), S = mapa(seu), out = [];
+    seu.forEach((x) => {
+      const k = chaveDe(x), eu = M.get(k);
+      if (!M.has(k)) { if (!A.has(k) || !igual(x, A.get(k))) out.push(x); }          // apagado aqui, a não ser que lá tenha mudado
+      else if (A.has(k) || !ehObj(x) || typeof x.id !== 'number') out.push(juntar(A.get(k), eu, x));
+      else { out.push(x); if (!igual(eu, x)) out.push({ ...eu, id: 0 }); }           // dois itens novos que ganharam o mesmo número
+    });
+    meu.forEach((x) => { const k = chaveDe(x); if (!S.has(k) && (!A.has(k) || !igual(x, A.get(k)))) out.push(x); });
+    return out;
+  }
+  if (ehObj(meu) && ehObj(seu)) {
+    const a = ehObj(antes) ? antes : {}, out = {};
+    new Set([...Object.keys(seu), ...Object.keys(meu)]).forEach((k) => {
+      if (k in meu && k in seu) out[k] = juntar(a[k], meu[k], seu[k]);
+      else { const v = k in meu ? meu[k] : seu[k]; if (!(k in a) || !igual(v, a[k])) out[k] = v; }
+    });
+    return out;
+  }
+  return meu;
+}
+function juntarContas(antes, meu, seu) {
+  const j = juntar(antes || {}, meu, seu), regra = (x) => x && x.meta && x.meta.rulePcts;
+  j.v = 3;
+  j.meta.rulePcts = igual(regra(meu), regra(antes)) ? regra(seu) : regra(meu);      // as três partes da regra andam juntas
+  // Os dois trouxeram o mesmo lançamento do banco, ou criaram a mesma categoria no mês: fica um só
+  const vistos = new Set(), unico = (t) => !t.ext || (!vistos.has(t.ext) && !!vistos.add(t.ext));
+  Object.keys(j.db).forEach((k) => {
+    const nomes = new Map();
+    j.db[k] = j.db[k].filter((c) => {
+      c.transactions = c.transactions.filter(unico);
+      const ja = nomes.get(norm(c.cat));
+      if (!ja) { nomes.set(norm(c.cat), c); return true; }
+      ja.transactions = ja.transactions.concat(c.transactions); ja.done = ja.done || c.done;
+      if (ja.plan == null) ja.plan = c.plan;
+      return false;
+    });
+  });
+  Object.keys(j.meta.rendas).forEach((k) => { j.meta.rendas[k] = j.meta.rendas[k].filter(unico); });
+  return deserialize(j);
 }
 async function backupLegacyCloud(raw) {
   if (LS.get('fin-legacy-cloud-backup')) return;
   LS.set('fin-legacy-cloud-backup', JSON.stringify(raw));
-  try { await cloudPut({ ...raw, backupAt: Date.now() }, `${fsBase()}/data/financas_backup_v2`); } catch (e) { /* regras podem bloquear — o backup local já existe */ }
+  try { await cloudPut({ ...raw, backupAt: Date.now() }, { doc: 'financas_backup_v2' }); } catch (e) { /* regras podem bloquear — o backup local já existe */ }
 }
 /** Primeira sincronização após login: resolve local × nuvem e migra formato antigo. */
-async function initialSync() {
-  booted = false;
+/** Entrou: mostra a cópia deste aparelho na hora e vai ler a nuvem. */
+function initialSync() {
+  const uid = fbUser.uid, local = loadLocal(), minha = local && local.owner === uid ? local.data : null;
+  clearTimeout(pushTimer);
+  booted = false; semConexao = false; pendingPush = false;
   setSync('busy', 'Sincronizando…');
-  const local = loadLocal();
-  const localMine = local && local.owner === fbUser.uid ? local.data : null;
-  if (localMine) { data = localMine; aplicarMarca(); booted = true; }
+  data = minha || emptyData();
+  // Sem cópia aqui, a base é uma conta vazia: o que for anotado antes de a nuvem responder entra junto, sem apagar nada
+  nuvem = { ...nuvemNova(), ...(minha ? lerBase(uid) : { base: { ...JSON.parse(snapshot()), updatedAt: -1 } }) };
+  if (minha) { aplicarMarca(); booted = true; }
   renderAll();
-
-  let raw;
-  try { raw = await cloudGet(); }
+  return primeiraLeitura();
+}
+async function primeiraLeitura() {
+  if (!fbUser || nuvem.lida) return;
+  clearTimeout(pushTimer);
+  if (pushing) { pushTimer = setTimeout(pushNow, 500); return; }
+  const n = nuvem;
+  let r;
+  pushing = true;
+  try { r = await acertarComNuvem(); }
   catch (e) {
-    setSync('error', 'Sem conexão');
-    if (!localMine) data = emptyData();
-    booted = true; renderAll();
-    if (!localMine) toast('Não foi possível carregar seus dados da nuvem. Verifique a conexão.', 'error');
+    if (n !== nuvem) return;
+    avisarFalha();
+    if (!booted) { semConexao = true; renderView(); }
+    pushTimer = setTimeout(pushNow, 15000);
     return;
-  }
-  if (raw) {
-    const legacy = isLegacy(raw);
-    const cloud = deserialize(raw);
-    if (legacy) await backupLegacyCloud(raw);
-    if (localMine && localMine.updatedAt > num(cloud.updatedAt)) {
-      data = localMine;
-      save({ immediate: true });
-    } else {
-      data = cloud;
-      if (legacy) { save({ immediate: true }); toast('Seus dados foram atualizados para o novo formato (com anos).', 'info'); }
-      else { saveLocal(); setSync('ok', 'Sincronizado'); }
-    }
-    // Conta criada mas ainda vazia vale como nova: fica com a marca do link por onde entrou
-    if (Marca.daUrl && !data.prefs.marca && !hasAnyData(data)) { data.prefs.marca = Marca.daUrl; save({ immediate: true }); }
-  } else {
-    data = localMine || emptyData();
-    if (!localMine) data.prefs.marca = marca().id;           // conta nova: fica com a marca do link por onde entrou
-    save({ immediate: true });
-  }
+  } finally { pushing = false; }
+  // Conta nova, ou criada mas ainda vazia: fica com a marca do link por onde entrou
+  if (r.nova && !data.prefs.marca) data.prefs.marca = marca().id;
+  else if (Marca.daUrl && !data.prefs.marca && !hasAnyData(data)) { data.prefs.marca = Marca.daUrl; r.enviar = true; }
   _memory = null;
   aplicarMarca();
-  booted = true;
+  booted = true; semConexao = false;
   lastPull = Date.now();
-  if (data.prefs.autoPlan && ensureMonthPlanned(currentKey())) save();
-  renderAll();
+  if (data.prefs.autoPlan && ensureMonthPlanned(currentKey())) r.enviar = true;
+  pendingPush = false;
+  if (r.enviar) save({ immediate: true }); else setSync('ok', 'Sincronizado');
+  if (r.legado) toast('Seus dados foram atualizados para o novo formato (com anos).', 'info');
+  renderAll(); refreshOpenModals();
   comecar();
   autoSync();
 }
@@ -1065,29 +1181,31 @@ function scheduleTokenRefresh(exp) {
   refreshTimer = setTimeout(doTokenRefresh, Math.max(exp - Date.now() - 2 * 60 * 1000, 0));
 }
 async function doTokenRefresh() {
+  const s = JSON.parse(LS.get('fbSession') || 'null');
+  if (!s || !s.rt) return false;
+  let res, d;
   try {
-    const s = JSON.parse(LS.get('fbSession') || 'null');
-    if (!s || !s.rt) return false;
-    const res = await fetch('https://securetoken.googleapis.com/v1/token?key=' + getFbConfig().apiKey, {
+    res = await fetch('https://securetoken.googleapis.com/v1/token?key=' + getFbConfig().apiKey, {
       method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(s.rt)
     });
-    const d = await res.json();
-    if (!res.ok) throw new Error('refresh');
+    d = await res.json();
+  } catch (e) { res = null; }
+  if (res && res.ok) {
     fbIdToken = d.id_token;
     const exp = Date.now() + 55 * 60 * 1000;
     s.t = fbIdToken; s.exp = exp; s.rt = d.refresh_token || s.rt;
     LS.set('fbSession', JSON.stringify(s));
     scheduleTokenRefresh(exp);
     return true;
-  } catch (e) {
-    if (navigator.onLine === false) { setSync('error', 'Offline'); return false; }
-    LS.del('fbSession');
-    fbIdToken = null;
-    toast('Sua sessão expirou. Entre novamente.', 'warn');
-    setTimeout(() => { fbUser = null; showScreen('login'); }, 1500);
-    return false;
   }
+  // Internet ruim ou servidor fora do ar não é login vencido: a próxima ida à nuvem tenta de novo
+  if (!res || (res.status !== 400 && res.status !== 403)) { setSync('error', navigator.onLine === false ? 'Offline · salvo no aparelho' : 'Sem conexão'); return false; }
+  LS.del('fbSession');
+  fbIdToken = null;
+  toast('Sua sessão expirou. Entre novamente.', 'warn');
+  setTimeout(() => { if (LS.get('fbSession')) return; clearTimeout(pushTimer); fbUser = null; nuvem = nuvemNova(); booted = false; closeAllModals(); showScreen('login'); }, 1500);
+  return false;
 }
 function restoreSession() {
   let s = null;
@@ -1103,7 +1221,7 @@ function restoreSession() {
   if (s.rt) {
     showScreen('app');
     renderAll();
-    doTokenRefresh().then((ok) => { if (ok) enterApp(); });
+    doTokenRefresh().then((ok) => { if (ok || LS.get('fbSession')) enterApp(); });      // sem internet, abre a cópia deste aparelho
     return true;
   }
   return false;
@@ -1118,10 +1236,15 @@ async function logout() {
   if (DEMO) { location.href = location.pathname; return; }
   const ok = await confirmDialog({ title: 'Sair da conta?', text: 'Seus dados continuam salvos na nuvem. Neste aparelho, a cópia local será removida.', confirm: 'Sair', danger: true });
   if (!ok) return;
-  if (pendingPush) { try { await pushNow(); } catch (e) { /* segue */ } }
+  if (pendingPush && !pushing) await pushNow();
+  for (let i = 0; i < 40 && pushing; i++) await new Promise((r) => setTimeout(r, 200));
+  if (pendingPush) {
+    const perder = await confirmDialog({ title: 'Ainda não salvei na nuvem', text: 'A internet falhou. Se sair agora, o que você anotou por último se perde.', confirm: 'Sair e perder', danger: true });
+    if (!perder) return;
+  }
   clearTimeout(refreshTimer); clearTimeout(pushTimer);
   try { if (window.google && google.accounts && google.accounts.id) google.accounts.id.disableAutoSelect(); } catch (e) { /* noop */ }
-  fbUser = null; fbIdToken = null; premiumDaConta = false; isPremium = marca().liberado; booted = false;
+  fbUser = null; fbIdToken = null; nuvem = nuvemNova(); pendingPush = false; premiumDaConta = false; isPremium = marca().liberado; booted = false;
   clearLocalData();
   data = emptyData();
   closeAllModals();
@@ -1161,7 +1284,7 @@ const VIEWS = {
 const temModulo = (m) => marca().modulos[m] !== false && data.prefs[m] !== false;
 const ui = {
   view: 'home',
-  month: (() => { try { const s = sessionStorage.getItem('fin-month'); return isKey(s) ? s : currentKey(); } catch (e) { return currentKey(); } })(),
+  month: (() => { try { const [s, d] = (sessionStorage.getItem('fin-month') || '').split('|'); return isKey(s) && d === todayISO() ? s : currentKey(); } catch (e) { return currentKey(); } })(),
   sort: LS.get('fin-sort') || 'default',
   search: '',
   txSearch: '', txCat: '', txSort: 'date_desc',
@@ -1173,7 +1296,7 @@ function setMonth(k) {
   if (!isKey(k)) return;
   ui.month = k;
   if (booted && data.prefs.autoPlan && ensureMonthPlanned(k)) save();
-  try { sessionStorage.setItem('fin-month', k); } catch (e) { /* noop */ }
+  try { sessionStorage.setItem('fin-month', `${k}|${todayISO()}`); } catch (e) { /* noop */ }
   ui.reportYear = null;
   renderAll();
 }
@@ -1235,10 +1358,11 @@ function renderChrome() {
   $('#privacyBtn').setAttribute('aria-pressed', String(priv));
   $('#themeBtn').innerHTML = icon(document.documentElement.dataset.theme === 'dark' ? 'sun' : 'moon');
 }
+const semConexaoHTML = () => `<section class="empty"><h3>Não consegui abrir seus dados</h3><p>Eles continuam guardados. Veja se a internet está funcionando.</p><div class="actions"><button class="btn btn-primary" data-act="tentar-nuvem">Tentar de novo</button></div></section>`;
 function renderView() {
   const el = $('#content');
   destroyCharts();
-  if (!booted) { el.innerHTML = skeletonHTML(); return; }
+  if (!booted) { el.innerHTML = semConexao ? semConexaoHTML() : skeletonHTML(); return; }
   const fn = { home: viewHome, budget: viewBudget, tx: viewTx, raiox: viewRaioX, goals: viewGoals, contas: viewContas, reports: viewReports, tarefas: viewTarefas, habitos: viewHabitos }[ui.view];
   el.dataset.tela = ui.view;
   el.innerHTML = `<div class="view">${abasHTML()}${fn()}</div>`;
@@ -1912,7 +2036,7 @@ function saveQuick(keepOpen) {
     let c = findCatByName(k, name);
     const isNew = !c;
     if (!c) { c = { id: newId(), cat: name, plan: null, banco: '', tipo: f.tipo.value, done: false, fixa: false, transactions: [] }; catsMut(k).push(c); }
-    c.transactions.push({ id: newId(), desc, val, date, ...(conta ? { conta } : {}) });
+    c.transactions.push({ id: newId(), desc, val, date, mao: true, ...(conta ? { conta } : {}) });
     save(); renderAll(); refreshOpenModals();
     const sp = txTotal(c);
     const over = c.plan != null && c.tipo !== 'P' && sp > c.plan;
@@ -2881,12 +3005,28 @@ function addIgnored(exts) {
 /** Marca duplicados: já importado/descartado (id da Pluggy) ou parecido com algo lançado à mão. */
 function markDupsIn(items, monthOf) {
   _extIndex = null;
+  const usados = new Set();                    // cada gasto anotado à mão vale por uma compra só
+  const mesmo = (t, it) => !usados.has(t.id) && Math.abs(t.val - it.val) < 0.005;
   items.forEach((it) => {
     const k = monthOf(it);
     it.dupExt = !!((it.ext && isImportedExt(it.ext)) || (it.ext2 && isImportedExt(it.ext2)));
     it.dupIgn = it.dupExt && data.ignorados.includes(it.ext);
+    delete it.paga;
     let dup = it.dupExt;
-    if (!dup && it.kind === 'out') dup = allTx(k).some((t) => Math.abs(t.val - it.val) < 0.005 && ((it.date && t.date === it.date) || norm(t.desc) === norm(it.desc) || (t.pg && daysApart(t.date, it.date) <= 7)));
+    if (!dup && it.kind === 'out') {
+      const doMes = allTx(k);
+      dup = doMes.some((t) => !t.pg && Math.abs(t.val - it.val) < 0.005 && ((it.date && t.date === it.date) || norm(t.desc) === norm(it.desc)) && !!usados.add(t.id));
+      if (!dup) {
+        // Conta fixa que a pessoa já marcou como paga: o lançamento do banco entra no lugar da marcação
+        const pg = doMes.find((t) => t.pg && mesmo(t, it) && daysApart(t.date, it.date) <= 7);
+        if (pg) { usados.add(pg.id); it.paga = pg.id; if (!it.saved || !it.cat) { it.cat = pg.cat; it.tipo = pg.tipo; it.src = 'memory'; } }
+        else {
+          const mao = doMes.find((t) => t.mao && mesmo(t, it) && daysApart(t.date, it.date) <= 3 && (norm(t.cat) === norm(it.cat) || lugarDe(t).id === lugarDe({ desc: it.desc, cat: it.cat }).id))
+            || allTx(shiftKey(k, -1)).find((t) => t.pg && mesmo(t, it) && daysApart(t.date, it.date) <= 7);       // conta do mês passado paga na virada
+          if (mao) { usados.add(mao.id); dup = true; }
+        }
+      }
+    }
     else if (!dup && it.kind === 'in') dup = incomes(k).some((e) => Math.abs(e.val - it.val) < 0.005 && norm(e.desc) === norm(it.desc));
     else if (!dup && it.kind === 'tf') dup = data.transf.some((t) => Math.abs(t.val - it.val) < 0.005 && t.date === it.date);
     if (dup && !it.dup) it.include = false;
@@ -2904,6 +3044,16 @@ function makeCat(k, name, tipo) {
   return c;
 }
 /** Grava itens aprovados. ctx: { contaOfAcc(acc), fileConta, monthOf(it) } */
+/** A conta foi marcada como paga com o valor previsto e agora chegou o valor de verdade: ele substitui o previsto. */
+function trocarMarcacao(k, c, it) {
+  if (it.paga) { cats(k).forEach((x) => { x.transactions = x.transactions.filter((t) => !(t.pg && t.id === it.paga)); }); return; }
+  if (!c.fixa) return;
+  const pg = c.transactions.find((t) => t.pg);
+  if (!pg) return;
+  const resto = round2(pg.val - it.val);
+  if (resto > pg.val * 0.3) pg.val = resto;                 // a categoria junta várias contas (assinaturas): desconta só esta
+  else c.transactions = c.transactions.filter((t) => t !== pg);
+}
 function writeItems(sel, ctx) {
   const r = { nOut: 0, nIn: 0, nTf: 0, nRules: 0, months: new Set() };
   let investId = null;
@@ -2927,6 +3077,7 @@ function writeItems(sel, ctx) {
       r.nIn++;
     } else {
       const c = makeCat(k, str(it.cat), it.tipo);
+      trocarMarcacao(k, c, it);
       c.transactions.push({ id: newId(), desc: it.desc, val: it.val, date: isISO(it.date) ? it.date : '', ...extra, ...(it.parc ? { parc: it.parc } : {}) });
       r.nOut++;
     }
@@ -3665,6 +3816,7 @@ const ACTIONS = {
   'export-csv': () => exportCSV(),
   'import-backup': () => $('#backupInput').click(),
   logout: () => { closePopover(); logout(); },
+  'tentar-nuvem': () => { semConexao = false; renderView(); pushNow(); },
   premium: () => { closePopover(); openUpsell('default'); },
   'go-premium': () => { window.open(`https://wa.me/${marca().whatsapp}?text=${encodeURIComponent(`Olá, ${marca().contato}! Quero ativar o Premium do ${marca().completo}.`)}`, '_blank', 'noopener'); closeModal('upsell'); },
   'open-pix': () => { closePopover(); openPix(); },
@@ -3795,10 +3947,21 @@ $('#googleBtn').addEventListener('click', startGoogleLogin);
 window.addEventListener('popstate', () => setView(viewFromHash()));
 window.addEventListener('scroll', () => { $('#topbar').classList.toggle('scrolled', window.scrollY > 8); }, { passive: true });
 window.addEventListener('resize', closePopover);
-window.addEventListener('online', () => { if (pendingPush) pushNow(); });
+window.addEventListener('online', () => { if (fbUser && (pendingPush || !nuvem.lida)) pushNow(); });
+/** O app ficou aberto de um dia para o outro: "hoje" anda junto. */
+let diaAberto = todayISO();
+function virouODia() {
+  const h = todayISO(), antes = diaAberto;
+  if (h === antes) return;
+  diaAberto = h;
+  if (!booted) return;
+  if (ui.dia === antes) ui.dia = h;
+  if (ui.month === antes.slice(0, 7) && ui.month !== currentKey()) setMonth(currentKey()); else renderAll();
+}
+setInterval(virouODia, 60000);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') flushOnHide();
-  else { pullIfNewer(); if (!$('#app').hidden) { renderChrome(); autoSync(); } }
+  else { virouODia(); pullIfNewer(); if (!$('#app').hidden) { renderChrome(); autoSync(); } }
 });
 if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if ((LS.get('theme') || 'system') === 'system') applyTheme(); });
 

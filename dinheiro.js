@@ -65,21 +65,23 @@ function contasFixas(k) {
   return cats(de).filter((c) => c.fixa && c.tipo !== 'P' && !isNeutral(c.tipo)).map((c) => {
     const pago = previa ? 0 : txTotal(c), dia = diaVence(c, k);
     return {
-      id: c.id, cat: c.cat, previa, pago, dia, plan: c.plan,
+      id: c.id, cat: c.cat, k, previa, pago, dia, plan: c.plan,
       ok: !previa && (c.done || (c.plan != null ? pago >= c.plan - 0.004 : pago > 0)),
       falta: c.plan != null ? Math.max(round2(c.plan - pago), 0) : 0,
       vence: dia ? `${k}-${pad2(Math.min(dia, daysInKey(k)))}` : ''
     };
   });
 }
+/** Contas que venceram no fim do mês passado e ninguém marcou: continuam aparecendo por 15 dias. */
+const atrasadasDeAntes = () => contasFixas(shiftKey(currentKey(), -1)).filter((f) => !f.ok && f.plan != null && f.vence && f.vence >= somaDias(todayISO(), -15));
 function contaFixaHTML(f, extra = '') {
-  return `<div class="tarefa ${f.ok ? 'feita' : ''}"><button class="quadro" data-act="conta-pagar" data-id="${f.id}" aria-pressed="${f.ok}" ${f.previa ? 'disabled' : ''} aria-label="${f.ok ? 'Desmarcar' : 'Marcar como paga'}: ${esc(f.cat)}"><i>${icon('check')}</i></button>
-    <button class="txt" ${f.previa ? 'disabled' : `data-act="cat-tx" data-id="${f.id}"`}>${esc(f.cat)}</button>
+  return `<div class="tarefa ${f.ok ? 'feita' : ''}"><button class="quadro" data-act="conta-pagar" data-id="${f.id}" data-k="${f.k}" aria-pressed="${f.ok}" ${f.previa ? 'disabled' : ''} aria-label="${f.ok ? 'Desmarcar' : 'Marcar como paga'}: ${esc(f.cat)}"><i>${icon('check')}</i></button>
+    <button class="txt" ${f.previa ? 'disabled' : f.k !== ui.month ? `data-act="ag-dia" data-d="${f.vence}"` : `data-act="cat-tx" data-id="${f.id}"`}>${esc(f.cat)}</button>
     <span class="lado ${extra ? 'atraso' : 'valor'}">${extra ? extra + ', ' : ''}${f.plan != null || f.pago ? money(f.ok ? f.pago || f.plan : f.falta) : 'pôr valor'}</span></div>`;
 }
 /** Marcou como paga: o gasto entra sozinho no mês. Desmarcou: ele sai. */
-function pagarConta(id, dia) {
-  const k = ui.month, c = findCat(k, id);
+function pagarConta(id, dia, k = ui.month) {
+  const c = findCat(k, id);
   if (!c) return;
   const f = contasFixas(k).find((x) => x.id === id), snap = snapshot();
   if (f && f.ok) {
@@ -89,8 +91,8 @@ function pagarConta(id, dia) {
     return;
   }
   if (c.plan == null) { openCatModal(id); return; }
-  const falta = round2(c.plan - txTotal(c)), h = todayISO();
-  if (falta > 0) c.transactions.push({ id: newId(), desc: c.cat, val: falta, date: isISO(dia) && dia.slice(0, 7) === k && dia <= h ? dia : defaultDateFor(k), pg: true });
+  const falta = round2(c.plan - txTotal(c)), h = todayISO(), noMes = isISO(dia) && dia.slice(0, 7) === k && dia <= h;
+  if (falta > 0) c.transactions.push({ id: newId(), desc: c.cat, val: falta, date: noMes ? dia : k !== currentKey() && f && f.vence ? f.vence : defaultDateFor(k), pg: true });
   c.done = true;
   save(); renderAll();
   undoToast(`${c.cat} paga: ${fmt(c.plan)}`, snap);
@@ -220,6 +222,8 @@ function prepararCortes(p) {
   const feito = data.combinados[p.para], pct = {};
   if (feito) feito.forEach((c) => { const v = p.vari.find((x) => norm(x.cat) === norm(c.cat)); if (v) pct[norm(c.cat)] = CORTES.reduce((a, b) => (Math.abs(b - (1 - c.para / v.val) * 100) < Math.abs(a - (1 - c.para / v.val) * 100) ? b : a)); });
   cortes = { para: p.para, pct: feito ? pct : sugerirCortes(p) };
+  // Aparecem as 6 maiores e qualquer outra que já tenha corte: nada é combinado escondido
+  cortes.ver = new Set(p.vari.slice(0, 6).map((v) => norm(v.cat)).concat(Object.keys(cortes.pct)));
 }
 function planoChamadaHTML(k) {
   const p = planoDados(k);
@@ -230,7 +234,7 @@ function planoChamadaHTML(k) {
 }
 function planoCorpoHTML(p) {
   const segura = round2(sum(p.vari, (v) => (v.val * (cortes.pct[norm(v.cat)] || 0)) / 100)), fecha = round2(p.semMudar + segura);
-  const linhas = p.vari.slice(0, 6).map((v) => {
+  const linhas = p.vari.filter((v) => cortes.ver.has(norm(v.cat))).map((v) => {
     const c = cortes.pct[norm(v.cat)] || 0;
     return `<div class="plano-linha"><div class="nome">${esc(v.cat)}<span>${money(v.val)}${c ? ` ${icon('chev-r', 'i-xs')} <b>${money(limiteCom(v.val, c))}</b>` : ''}</span></div>
       <div class="plano-corte" role="group" aria-label="Quanto segurar em ${esc(v.cat)}">${CORTES.map((x) => `<button type="button" data-act="corte" data-cat="${esc(norm(v.cat))}" data-v="${x}" aria-pressed="${c === x}">${x ? '−' + x + '%' : 'Igual'}</button>`).join('')}</div></div>`;
@@ -238,7 +242,7 @@ function planoCorpoHTML(p) {
   const metas = !p.metas || fecha < 0 ? '' : fecha >= p.metas ? 'Dá para as suas metas do mês' : `Faltam ${money(p.metas - fecha)} para as suas metas do mês`;
   return `<div class="plano-res ${fecha < 0 ? 'c2' : 'c3'}"><span>${fecha < 0 ? 'Ainda faltam' : 'Vão sobrar'}</span><b>${money(Math.abs(fecha))}</b>${metas ? `<span>${metas}</span>` : ''}</div>${linhas}`;
 }
-const planoPe = (p) => `<button type="button" class="btn btn-primary" data-act="combinar" ${Object.values(cortes.pct).some(Boolean) ? '' : 'disabled'}>${data.combinados[p.para] ? 'Salvar' : `Combinar para ${esc(monthName(p.para).toLowerCase())}`}</button>`;
+const planoPe = (p) => `<button type="button" class="btn btn-primary" data-act="combinar" ${Object.values(cortes.pct).some(Boolean) || data.combinados[p.para] ? '' : 'disabled'}>${data.combinados[p.para] ? 'Salvar' : `Combinar para ${esc(monthName(p.para).toLowerCase())}`}</button>`;
 function openPlano() {
   const p = planoDados(ui.month);
   if (!p.renda) { openIncome(); return; }
@@ -248,19 +252,23 @@ function openPlano() {
 }
 const limiteCom = (v, c) => Math.max(Math.round((v * (1 - c / 100)) / 5) * 5, 5);
 function combinar() {
-  const p = planoDados(ui.month), snap = snapshot();
+  const p = planoDados(ui.month), snap = snapshot(), feito = data.combinados[p.para] || [], mes = monthName(p.para).toLowerCase();
   const lista = p.vari.filter((v) => cortes.pct[norm(v.cat)]).map((v) => ({ cat: v.cat, tipo: v.tipo, de: v.val, para: limiteCom(v.val, cortes.pct[norm(v.cat)]) }));
-  if (!lista.length) return;
+  if (!lista.length && !feito.length) return;
   ensureMonthPlanned(p.para);
+  // Saiu do combinado: o limite volta a ser o de antes, se a pessoa não mexeu nele depois
+  feito.filter((f) => !lista.some((l) => norm(l.cat) === norm(f.cat))).forEach((f) => { const c = findCatByName(p.para, f.cat); if (c && c.plan === f.para) c.plan = f.antes === undefined ? null : f.antes; });
   lista.forEach((l) => {
+    const ja = feito.find((f) => norm(f.cat) === norm(l.cat));
     let c = findCatByName(p.para, l.cat);
     if (!c) { c = { id: newId(), cat: l.cat, plan: null, banco: '', tipo: l.tipo, done: false, fixa: false, transactions: [] }; catsMut(p.para).push(c); }
+    l.antes = ja && ja.antes !== undefined ? ja.antes : ja ? null : c.plan;
     c.plan = l.para;
   });
-  data.combinados[p.para] = lista.map(({ cat, de, para }) => ({ cat, de, para }));
+  if (lista.length) data.combinados[p.para] = lista.map(({ cat, de, para, antes }) => ({ cat, de, para, antes })); else delete data.combinados[p.para];
   save(); renderAll();
   closeModal('plano');
-  undoToast(`Combinado para ${monthName(p.para).toLowerCase()}`, snap);
+  undoToast(lista.length ? `Combinado para ${mes}` : `${mes[0].toUpperCase()}${mes.slice(1)} ficou sem combinado`, snap);
 }
 /** Acompanhamento do que foi combinado para o mês na tela. */
 function combinadoHTML(k) {
@@ -450,5 +458,5 @@ Object.assign(ACTIONS, {
     const b = $(`[data-act="corte"][data-cat="${CSS.escape(el.dataset.cat)}"][data-v="${el.dataset.v}"]`); if (b) b.focus({ preventScroll: true });
   },
   combinar: () => combinar(),
-  'conta-pagar': (el) => pagarConta(idOf(el), ui.view === 'home' ? ui.dia : '')
+  'conta-pagar': (el) => pagarConta(idOf(el), ui.view === 'home' ? ui.dia : '', el.dataset.k)
 });
