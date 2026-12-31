@@ -133,8 +133,10 @@ addEventListener('error', function (e) {
       <a class="nav-item" href="#contas" data-view="contas" title="Contas"><svg class="i"><use href="#i-bank"/></svg><span>Contas</span></a>
       <a class="nav-item" href="#orcamento" data-view="budget" title="Limites"><svg class="i"><use href="#i-wallet"/></svg><span>Limites</span></a>
       <a class="nav-item" href="#raio-x" data-view="raiox" title="Onde gastei"><svg class="i"><use href="#i-raiox"/></svg><span>Onde gastei</span></a>
+      <a class="nav-item" href="#graficos" data-view="graficos" title="Gráficos"><svg class="i"><use href="#i-chart"/></svg><span>Gráficos</span></a>
+      <a class="nav-item" href="#categorias" data-view="categorias" title="Categorias"><svg class="i"><use href="#i-tag"/></svg><span>Categorias</span></a>
       <a class="nav-item" href="#lancamentos" data-view="tx" title="Extrato"><svg class="i"><use href="#i-list"/></svg><span>Extrato</span></a>
-      <a class="nav-item" href="#relatorios" data-view="reports" title="O ano"><svg class="i"><use href="#i-chart"/></svg><span>O ano</span></a>
+      <a class="nav-item" href="#relatorios" data-view="reports" title="O ano"><svg class="i"><use href="#i-clock"/></svg><span>O ano</span></a>
     </nav>
     <div class="nav-label" data-modulo="rotina">Rotina</div>
     <nav class="nav-group" data-ordem aria-label="Rotina" data-modulo="rotina">
@@ -202,7 +204,7 @@ addEventListener('error', function (e) {
    Marca e cores: marcas.js · visual: estilo.css · tela Hoje e agenda:
    hoje.js · onde gastei, plano e fatura em PDF: dinheiro.js · cartões,
    faturas e parcelas: cartoes.js e bancos.js · todo mês, mês que vem e cofrinhos:
-   previsto.js · histórico por banco: historico.js · tarefas e hábitos: rotina.js · primeiros passos: comeco.js
+   previsto.js · histórico por banco: historico.js · categorias: categorias.js · gráficos: graficos.js · tarefas e hábitos: rotina.js · primeiros passos: comeco.js
    Seções: constantes · utilitários · dados/migração · cálculos ·
            armazenamento/sincronização · autenticação · views · modais ·
            importação · eventos · inicialização
@@ -217,14 +219,13 @@ const DEFAULT_RULE = { N: 50, D: 30, P: 20 };
 const FREE_GOAL_LIMIT = 5;
 const marca = () => Marca.atual;     // nome, contato, módulos… (marcas.js)
 const AI_DEFAULT_MODEL = 'google/gemini-2.5-pro';
-const CHARTJS_URL = 'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js';
 const PDFJS_URL = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.min.js';
 const PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.4.120/pdf.worker.min.js';
 
 const TIPOS = {
   N: { label: 'Necessidade', plural: 'Necessidades' },
   D: { label: 'Desejo', plural: 'Desejos' },
-  P: { label: 'Poupança', plural: 'Poupança' },
+  P: { label: 'Futuro', plural: 'Futuro' },
   T: { label: 'Transferência', plural: 'Transferências', neutral: true },
   E: { label: 'Empréstimo', plural: 'Empréstimos', neutral: true },
   '': { label: 'Sem tipo', plural: 'Sem tipo' }
@@ -371,6 +372,9 @@ function parseDateLoose(s, fallbackYear) {
   Desde o nível 5: o total da fatura é só o do banco, e a conta de todo mês que ainda não caiu fica fora dele (cartoes.js, separarAcertos)
     meta.oficial: true = os ajustes já estão nesse jeito de contar · conta de cartão: conferir (faturas que pedem uma olhada no banco)
     recorrentes: nomes (como a cobrança vem escrita no banco) · lançamento: rk (mês da conta de todo mês que ele cumpre, quando é outro)
+  Desde o nível 6 (categorias.js e historico.js):
+    meta.categorias: { id, nome, tipo ('' = o de cada mês), de: nomes que hoje levam a esta, { id: nome normalizado, nome, tipo, j: juntada (sem j = nome antigo dela mesma) } }
+    lançamento: era (categoria de onde ele veio quando a pessoa juntou) · histórico: entrouSeu, saiuSeu (transferências entre contas da pessoa, que saem da soma)
   Fatura é sempre o mês em que ela vence. O que ainda vai vir é calculado, nunca gravado nos meses.
   O modelo antigo (v2) usava chaves JAN..DEZ sem ano — é migrado automaticamente.
 */
@@ -380,7 +384,7 @@ const newId = () => seq++;
 
 function emptyData() {
   return { v: 3, updatedAt: 0, db: {}, objetivos: [], rendas: {}, periodos: {}, rulePcts: { ...DEFAULT_RULE }, conexoes: [], contas: [], regras: [], transf: [], pendentes: [], ignorados: [], planejados: [], compras: [], recorrentes: [], incompleta: false,
-    diario: [], combinados: {}, tarefas: [], historico: [], arquivo: [], areas: null, habitos: [], prefs: { autoImport: true, autoPlan: true, rotina: true, regra: true, marca: '', visual: '' }, guia: { visto: false, novo: false, passos: [] } };
+    diario: [], combinados: {}, tarefas: [], historico: [], arquivo: [], categorias: [], areas: null, habitos: [], prefs: { autoImport: true, autoPlan: true, rotina: true, regra: true, marca: '', visual: '' }, guia: { visto: false, novo: false, passos: [] } };
 }
 function hasAnyData(d) {
   return Object.values(d.db).some((l) => l.length) || d.objetivos.length || Object.values(d.rendas).some((l) => l.length) || d.tarefas.length || d.habitos.length || d.compras.length || d.recorrentes.length || d.historico.length || d.arquivo.length;
@@ -440,6 +444,7 @@ function normalizeData(d) {
         if (isKey(t.fat)) tx.fat = t.fat;
         ['compra', 'rec'].forEach((c) => { if (str(t[c])) tx[c] = str(t[c]); });
         if (tx.rec && isKey(t.rk) && t.rk !== k) tx.rk = t.rk;
+        if (str(t.era)) tx.era = str(t.era).slice(0, 60);
         if (!tx.id || usedTx.has(tx.id)) fixIds.push(tx); else usedTx.add(tx.id);
         return tx;
       });
@@ -591,6 +596,7 @@ function normalizeData(d) {
   out.historico = (Array.isArray(d.historico) ? d.historico : []).filter((h) => h && (isKey(h.k) || /^20\d\d$/.test(h.k)) && (BANCOS[h.banco] || str(h.nome))).map((h) => {
     const o = { id: '', banco: BANCOS[h.banco] ? h.banco : '', nome: BANCOS[h.banco] ? BANCOS[h.banco].nome : str(h.nome).slice(0, 40), k: h.k, entrou: valorOuNada(h.entrou), saiu: valorOuNada(h.saiu), saldo: valorOuNada(h.saldo) };
     if (h.cartao) o.cartao = true;
+    else ['entrou', 'saiu'].forEach((c) => { const v = valorOuNada(h[c + 'Seu']); if (v != null && o[c] != null) o[c + 'Seu'] = clamp(v, 0, Math.max(o[c], 0)); });
     o.id = idHist(o);
     if (str(h.obs)) o.obs = str(h.obs).slice(0, 140);
     const orig = (Array.isArray(h.orig) ? h.orig : []).map(str).filter(Boolean).slice(0, 20);
@@ -611,9 +617,56 @@ function normalizeData(d) {
     return o;
   });
 
+  out.categorias = lerCategorias(d.categorias);
+  aplicarCategorias(out, fixIds);
+
   seq = Math.max(seq, maxId + 1);
   fixIds.forEach((o) => { o.id = newId(); });
   return out;
+}
+/** Categorias com registro próprio. Um nome só pode levar a uma categoria, e nunca a si mesmo. */
+function lerCategorias(l) {
+  const out = [], donos = new Map(), levado = new Set();
+  (Array.isArray(l) ? l : []).filter((c) => c && str(c.id) && str(c.nome)).forEach((c) => {
+    const nome = str(c.nome).replace(/\s+/g, ' ').slice(0, 60), tipo = ['N', 'D', 'P', 'T', 'E'].includes(c.tipo) ? c.tipo : '', ja = donos.get(norm(nome));
+    const o = ja || { id: str(c.id), nome, tipo, de: [] };
+    if (ja) ja.tipo = ja.tipo || tipo; else { donos.set(norm(nome), o); out.push(o); }
+    (Array.isArray(c.de) ? c.de : []).forEach((x) => { if (x && str(x.nome)) o.de.push({ id: norm(x.nome), nome: str(x.nome).slice(0, 60), tipo: ['N', 'D', 'P', 'T', 'E'].includes(x.tipo) ? x.tipo : '', ...(x.j ? { j: true } : {}) }); });
+  });
+  out.forEach((c) => { c.de = c.de.filter((x) => !donos.has(x.id) && !levado.has(x.id) && levado.add(x.id)); });
+  return out;
+}
+/**
+ * Um aparelho desatualizado, ou outro que estava sem internet, ainda pode trazer o nome antigo: o que vier nele vai para a categoria que a pessoa escolheu.
+ * O mesmo lançamento que apareça nas duas fica uma vez só. Nenhum some.
+ */
+function aplicarCategorias(d, novos = []) {
+  const l = d.categorias;
+  if (!l.length) return;
+  const vale = (n) => nomeAtual(n, l), tipoDe = (n, t) => (catItem(n, l) || {}).tipo || t;
+  Object.keys(d.db).forEach((k) => d.db[k].slice().forEach((c) => {
+    const nome = vale(c.cat), veio = nome !== c.cat && l.flatMap((x) => x.de).find((x) => x.id === norm(c.cat));
+    if (veio && veio.j) c.transactions.forEach((t) => { if (!t.era) t.era = c.cat; });
+    const ja = nome !== c.cat && d.db[k].find((x) => x !== c && norm(x.cat) === norm(nome));
+    if (!ja) { c.cat = nome; c.tipo = tipoDe(nome, c.tipo); return; }
+    c.transactions.forEach((t) => {
+      const x = ja.transactions.find((y) => y.id === t.id);
+      if (x && x.val === t.val && x.desc === t.desc && x.date === t.date) return;
+      if (x) novos.push(t);                                       // dois lançamentos diferentes com o mesmo número
+      ja.transactions.push(t);
+    });
+    d.db[k] = d.db[k].filter((x) => x !== c);
+  }));
+  d.regras.forEach((r) => { if (r.kind !== 'in' && r.cat) r.cat = vale(r.cat); });
+  d.recorrentes.concat(d.compras).forEach((r) => { if (r.kind === 'in' || !r.cat) return; r.cat = vale(r.cat); r.tipo = tipoDe(r.cat, r.tipo); });
+  Object.values(d.combinados).forEach((c) => c.forEach((x) => { x.cat = vale(x.cat); }));
+}
+const catItem = (nome, l = data.categorias) => l.find((c) => norm(c.nome) === norm(nome));
+/** O nome que vale hoje: o de uma categoria renomeada ou juntada leva à que ficou. */
+function nomeAtual(nome, l = data.categorias) {
+  if (!l.length) return nome;
+  const n = norm(nome), c = l.find((x) => x.de.some((y) => y.id === n));
+  return c ? c.nome : nome;
 }
 
 /** Converte o formato antigo (JAN..DEZ, sem ano) para v3. */
@@ -648,8 +701,8 @@ function migrateLegacy(raw) {
   }));
   return normalizeData(d);
 }
-/** Versão dos campos: 5 = fatura só com o valor do banco; 4 = histórico por banco e arquivo; 3 = cofrinho com histórico, investimento e meta; 2 = só cartões e parcelas; sem número = antes disso. 1, 2.5, 3.5 e 4.5 = pode faltar algo que outro aparelho ainda tem. */
-const ESQ = 5;
+/** Versão dos campos: 6 = categorias com registro próprio; 5 = fatura só com o valor do banco; 4 = histórico por banco e arquivo; 3 = cofrinho com histórico, investimento e meta; 2 = só cartões e parcelas; sem número = antes disso. 1, 2.5, 3.5, 4.5 e 5.5 = pode faltar algo que outro aparelho ainda tem. */
+const ESQ = 6;
 /** Quantas tarefas feitas ficam guardadas. */
 const FEITAS_MAX = 1000;
 /** Um registro por banco e mês: o número sai deles, então dois aparelhos que anotam o mesmo mês mexem no mesmo registro. */
@@ -658,14 +711,14 @@ const idHist = (h) => `h:${h.banco || norm(h.nome).replace(/[^a-z0-9]+/g, '-')}$
 function serialize(d = data) {
   return {
     v: 3, updatedAt: d.updatedAt, db: d.db, objetivos: d.objetivos,
-    meta: { rendas: d.rendas, periodos: d.periodos, rulePcts: d.rulePcts, conexoes: d.conexoes, contas: d.contas, regras: d.regras, transf: d.transf, pendentes: d.pendentes, ignorados: d.ignorados, planejados: d.planejados, prefs: d.prefs, diario: d.diario, combinados: d.combinados, tarefas: d.tarefas, historico: d.historico.map((h) => Object.fromEntries(Object.entries(h).filter(([, v]) => v !== null))), arquivo: d.arquivo, areas: d.areas, habitos: d.habitos, guia: d.guia, compras: d.compras, recorrentes: d.recorrentes, oficial: true, esq: d.incompleta || ESQ }
+    meta: { rendas: d.rendas, periodos: d.periodos, rulePcts: d.rulePcts, conexoes: d.conexoes, contas: d.contas, regras: d.regras, transf: d.transf, pendentes: d.pendentes, ignorados: d.ignorados, planejados: d.planejados, prefs: d.prefs, diario: d.diario, combinados: d.combinados, tarefas: d.tarefas, historico: d.historico.map((h) => Object.fromEntries(Object.entries(h).filter(([, v]) => v !== null))), arquivo: d.arquivo, categorias: d.categorias, areas: d.areas, habitos: d.habitos, guia: d.guia, compras: d.compras, recorrentes: d.recorrentes, oficial: true, esq: d.incompleta || ESQ }
   };
 }
 function deserialize(raw) {
   if (!raw) return null;
   if (isLegacy(raw)) return migrateLegacy(raw);
   const meta = raw.meta || {};
-  const d = normalizeData({ updatedAt: raw.updatedAt, db: raw.db, objetivos: raw.objetivos, rendas: meta.rendas, periodos: meta.periodos, rulePcts: meta.rulePcts, conexoes: meta.conexoes, contas: meta.contas, regras: meta.regras, transf: meta.transf, pendentes: meta.pendentes, ignorados: meta.ignorados, planejados: meta.planejados, prefs: meta.prefs, diario: meta.diario, combinados: meta.combinados, tarefas: meta.tarefas, historico: meta.historico, arquivo: meta.arquivo, areas: meta.areas, habitos: meta.habitos, guia: meta.guia, compras: meta.compras, recorrentes: meta.recorrentes, incompleta: [1, 2.5, 3.5, 4.5].includes(num(meta.esq)) ? num(meta.esq) : false });
+  const d = normalizeData({ updatedAt: raw.updatedAt, db: raw.db, objetivos: raw.objetivos, rendas: meta.rendas, periodos: meta.periodos, rulePcts: meta.rulePcts, conexoes: meta.conexoes, contas: meta.contas, regras: meta.regras, transf: meta.transf, pendentes: meta.pendentes, ignorados: meta.ignorados, planejados: meta.planejados, prefs: meta.prefs, diario: meta.diario, combinados: meta.combinados, tarefas: meta.tarefas, historico: meta.historico, arquivo: meta.arquivo, categorias: meta.categorias, areas: meta.areas, habitos: meta.habitos, guia: meta.guia, compras: meta.compras, recorrentes: meta.recorrentes, incompleta: [1, 2.5, 3.5, 4.5, 5.5].includes(num(meta.esq)) ? num(meta.esq) : false });
   return meta.oficial ? d : separarAcertos(d, meta.velhos);
 }
 
@@ -673,7 +726,7 @@ function deserialize(raw) {
 const cats = (k) => data.db[k] || [];
 const catsMut = (k) => (data.db[k] || (data.db[k] = []));
 const findCat = (k, id) => cats(k).find((c) => c.id === id);
-const findCatByName = (k, name) => cats(k).find((c) => norm(c.cat) === norm(name));
+const findCatByName = (k, name) => { const n = norm(nomeAtual(name)); return cats(k).find((c) => norm(c.cat) === n); };
 const isNeutral = (t) => t === 'T' || t === 'E';
 const bucketOf = (t) => (t === 'N' || t === 'D' || t === 'P' ? t : 'O');
 const txTotal = (c) => round2(sum(c.transactions || [], (t) => t.val));
@@ -735,10 +788,11 @@ function knownCategories() {
     cur.name = c.cat; cur.tipo = c.tipo || cur.tipo; cur.count += c.transactions.length + 1;
     map.set(key, cur);
   }));
+  data.categorias.forEach((c) => { const key = norm(c.nome), cur = map.get(key) || { name: c.nome, tipo: '', count: 0 }; cur.name = c.nome; cur.tipo = c.tipo || cur.tipo; map.set(key, cur); });
   return [...map.values()].sort((a, b) => b.count - a.count);
 }
-/** Lançamentos do banco que a pessoa descartou (a lista também guarda as contas que ela disse que não são repetidas e as cobranças que não são de uma conta de todo mês). */
-const descartados = () => data.ignorados.filter((x) => !/^(dobro|rec):/.test(x));
+/** Lançamentos do banco que a pessoa descartou (a lista também guarda as contas e as categorias que ela disse que não são repetidas e as cobranças que não são de uma conta de todo mês). */
+const descartados = () => data.ignorados.filter((x) => !/^(dobro|rec|cat):/.test(x));
 
 /* Contas bancárias */
 const contaById = (id) => (id ? data.contas.find((c) => c.id === id) : null);
@@ -866,7 +920,16 @@ function categoryMemory() {
   return m;
 }
 /** Sugere categoria: regras que o usuário salvou, depois o histórico, depois regras prontas. */
-function guessCategory(desc, kind = 'out') {
+function guessCategory(desc, kind = 'out') { return kind === 'in' ? palpite(desc, kind) : comNomeAtual(palpite(desc, kind)); }
+/** O app conhece um lugar por um nome que a pessoa trocou ou juntou: vale o dela. */
+function comNomeAtual(g) {
+  if (!g || !data.categorias.length) return g;
+  const nome = nomeAtual(g.cat), c = catItem(nome);
+  if (nome === g.cat && !(c && c.tipo)) return g;
+  const sei = knownCategories().find((x) => norm(x.name) === norm(nome));
+  return { ...g, cat: nome, tipo: sei ? sei.tipo : g.tipo };
+}
+function palpite(desc, kind) {
   const rule = findRule(desc, kind);
   if (rule && rule.cat) {
     const known = kind === 'out' && knownCategories().find((c) => norm(c.name) === norm(rule.cat));
@@ -1006,7 +1069,7 @@ async function cloudPut(payload, { doc = 'financas', cond, keepalive = false } =
 /* ─── Sincronização ────────────────────────────────────────────────── */
 /* A conta inteira é um documento só na nuvem. Para um aparelho não apagar o que o outro anotou, cada envio
    diz qual versão ele conhece. Se a nuvem mudou nesse meio-tempo, as duas partes são juntadas e aí sim vão. */
-const BASE_KEY = 'fin-nuvem', ENVIOS_KEY = 'fin-envios', COPIAS = { 2: ['fin-copia-cartoes', 'financas_antes_dos_cartoes'], 3: ['fin-copia-cofrinhos', 'financas_antes_dos_cofrinhos'], 4: ['fin-copia-historico', 'financas_antes_do_historico'], 5: ['fin-copia-oficial', 'financas_antes_da_oficial'] };
+const BASE_KEY = 'fin-nuvem', ENVIOS_KEY = 'fin-envios', COPIAS = { 2: ['fin-copia-cartoes', 'financas_antes_dos_cartoes'], 3: ['fin-copia-cofrinhos', 'financas_antes_dos_cofrinhos'], 4: ['fin-copia-historico', 'financas_antes_do_historico'], 5: ['fin-copia-oficial', 'financas_antes_da_oficial'], 6: ['fin-copia-categorias', 'financas_antes_das_categorias'] };
 let pushTimer = null, pushing = false, pendingPush = false, lastPull = 0, semConexao = false;
 /** lida: já li a nuvem nesta visita. versao: '' = não existe ainda. base: como ela estava. envios: horários ainda sem resposta. */
 const nuvemNova = () => ({ lida: false, versao: null, base: null, envios: [] });
@@ -1064,8 +1127,8 @@ async function acertarComNuvem() {
   let falta = {};
   if (r.legado) await backupLegacyCloud(doc.raw);
   else if (antiga) {
-    const [c2, c3, c4, c5] = await Promise.all([esq || guardarCopia(doc.raw, 2), esq >= 2.5 || guardarCopia(doc.raw, 3), esq >= 3.5 || guardarCopia(doc.raw, 4), esq >= 4.5 || guardarCopia(doc.raw, 5)]);
-    falta = { 2: esq < 2 && !!c2, 3: esq < 3 && !!c3, 4: esq < 4 && !!c4, 5: !!c5 };      // a cópia já existia: a conta já tinha passado para os campos novos
+    const [c2, c3, c4, c5, c6] = await Promise.all([esq || guardarCopia(doc.raw, 2), esq >= 2.5 || guardarCopia(doc.raw, 3), esq >= 3.5 || guardarCopia(doc.raw, 4), esq >= 4.5 || guardarCopia(doc.raw, 5), esq >= 5.5 || guardarCopia(doc.raw, 6)]);
+    falta = { 2: esq < 2 && !!c2, 3: esq < 3 && !!c3, 4: esq < 4 && !!c4, 5: esq < 5 && !!c5, 6: !!c6 };      // a cópia já existia: a conta já tinha passado para os campos novos
     if (c5 && !(doc.raw.meta || {}).oficial) falta.copia = await lerCopia(5);
   }
   if (n !== nuvem) throw new Error('A conta mudou');
@@ -1165,6 +1228,21 @@ function juntar(antes, meu, seu) {
   }
   return meu;
 }
+/**
+ * Um aparelho levou os lançamentos para outra categoria e apagou a linha antiga; o outro ainda mexia nela, então a linha voltou inteira.
+ * O lançamento que já existia e aparece em dois lugares é o mesmo: fica no lugar novo, com a mudança que alguém tiver feito nele.
+ */
+function umaVezSo(db, antes = {}) {
+  const lugares = (d) => { const m = new Map(); Object.keys(d || {}).forEach((k) => (d[k] || []).forEach((c) => (c.transactions || []).forEach((t) => { if (!m.has(t.id)) m.set(t.id, []); m.get(t.id).push({ k, c, t, onde: `${k}|${norm(c.cat)}` }); }))); return m; };
+  const A = lugares(antes);
+  lugares(db).forEach((l, id) => {
+    const a = id && l.length > 1 && A.get(id);
+    if (!a || a.length !== 1) return;                               // número repetido de antes, ou de dois lançamentos novos: são outros
+    const fica = l.find((x) => x.onde !== a[0].onde) || l[0], mexido = l.find((x) => ['val', 'desc', 'date'].some((c) => x.t[c] !== a[0].t[c]));
+    if (mexido && mexido !== fica) ['val', 'desc', 'date'].forEach((c) => { fica.t[c] = mexido.t[c]; });
+    l.forEach((x) => { if (x !== fica) x.c.transactions = x.c.transactions.filter((t) => t !== x.t); });
+  });
+}
 function juntarContas(antes, meu, seu) {
   const j = juntar(antes || {}, meu, seu), regra = (x) => x && x.meta && x.meta.rulePcts;
   j.v = 3;
@@ -1172,6 +1250,7 @@ function juntarContas(antes, meu, seu) {
   // Compra parcelada apagada em um aparelho: as parcelas que o outro lançou vão junto
   const ficou = new Set((j.meta.compras || []).map((x) => x.id)), foi = new Set((((antes || {}).meta || {}).compras || []).map((x) => x.id).filter((id) => !ficou.has(id)));
   if (foi.size) Object.values(j.db).forEach((l) => l.forEach((c) => { c.transactions = c.transactions.filter((t) => !foi.has(t.compra)); }));
+  umaVezSo(j.db, (antes || {}).db);
   // Os dois trouxeram o mesmo lançamento do banco, ou criaram a mesma categoria no mês: fica um só
   const vistos = new Set(), unico = (t) => !t.ext || (!vistos.has(t.ext) && !!vistos.add(t.ext));
   Object.keys(j.db).forEach((k) => {
@@ -1195,11 +1274,11 @@ function juntarContas(antes, meu, seu) {
 function devolverNovos(raw, base, falta = {}) {
   const b = base && base.updatedAt !== -1 && base.meta, r = JSON.parse(JSON.stringify(raw)), m = r.meta || (r.meta = {});
   const era = num(m.esq), sei = b ? num(b.esq) : 0;                // até onde a nuvem e este aparelho conhecem
-  m.esq = falta[2] && sei < 2 ? 1 : falta[3] && sei < 3 ? 2.5 : falta[4] && sei < 4 ? 3.5 : falta[5] && sei < 5 ? 4.5 : ESQ;
+  m.esq = falta[2] && sei < 2 ? 1 : falta[3] && sei < 3 ? 2.5 : falta[4] && sei < 4 ? 3.5 : falta[5] && sei < 5 ? 4.5 : falta[6] && sei < 6 ? 5.5 : ESQ;
   const nivel2 = era < 2 && (sei >= 2 || (sei === 1 && !era)), nivel3 = era < 3 && (sei >= 3 || (sei === 2.5 && era < 2.5));
   // Quem conhece o histórico grava a lista até vazia. Sem ela, quem gravou foi uma versão anterior
   const nivel4 = !!b && ((era < 4 && sei >= 4) || (!m.historico && !!b.historico));
-  const nivel5 = era < 5 && sei >= 5;
+  const nivel5 = era < 5 && sei >= 5, nivel6 = era < 6 && sei >= 6;
   /* Os ajustes gravados por uma versão anterior: os que já tinham passado para o jeito novo ficam, os outros separarAcertos acerta.
      Este aparelho já viu a conta no nível 5: velho é o que mudou de lá para cá. Não viu: velho é o que continua igual ao da cópia feita antes. */
   const antes = sei >= 4.5 ? b : falta.copia && falta.copia.meta;
@@ -1207,7 +1286,7 @@ function devolverNovos(raw, base, falta = {}) {
     const A = new Map((antes.contas || []).map((c) => [c.id, c.ajustes || {}]));
     m.velhos = Object.fromEntries((m.contas || []).filter((c) => c && c.ajustes).map((c) => [c.id, Object.keys(c.ajustes).filter((k) => (num(c.ajustes[k]) === num((A.get(c.id) || {})[k])) === (sei < 4.5))]));
   }
-  if (!nivel2 && !nivel3 && !nivel4 && !nivel5) return r;
+  if (!nivel2 && !nivel3 && !nivel4 && !nivel5 && !nivel6) return r;
   const lista = (l) => (Array.isArray(l) ? l.filter(ehObj) : []);
   const passa = (l, antes, campos, soIgual) => {
     const A = new Map(lista(antes).map((x) => [x.id, x]));
@@ -1216,6 +1295,7 @@ function devolverNovos(raw, base, falta = {}) {
   const voltam = (campos) => campos.forEach((c) => { const tem = new Set(lista(m[c]).map((x) => x.id)); m[c] = lista(m[c]).concat(lista(b[c]).filter((x) => !tem.has(x.id))); });
   const todos = (l) => lista(l).flatMap((c) => lista(c.transactions));
   const nosLancamentos = (campos) => Object.keys(r.db || {}).forEach((k) => passa(todos(r.db[k]), todos((base.db || {})[k]), campos));
+  if (nivel6) { voltam(['categorias']); passa(m.historico, b.historico, ['entrouSeu', 'saiuSeu']); nosLancamentos(['era']); }
   if (nivel5) { passa(m.recorrentes, b.recorrentes, ['nomes']); passa(m.contas, b.contas, ['conferir']); nosLancamentos(['rk']); if (m.prefs && !m.prefs.menu && (b.prefs || {}).menu) m.prefs.menu = b.prefs.menu; }
   if (nivel4) { voltam(['historico', 'arquivo']); passa(m.tarefas, b.tarefas, ['nota']); }
   if (nivel3) {
@@ -1441,7 +1521,7 @@ async function checkPremiumStatus() {
   } catch (e) { /* mantém o estado atual */ }
   isPremium = marca().liberado || premiumDaConta;
   renderChrome();
-  if (ui.view === 'reports') renderView();
+  if (ui.view === 'reports' || ui.view === 'graficos') renderView();
 }
 
 /* ─── Estado de interface ──────────────────────────────────────────── */
@@ -1454,6 +1534,8 @@ const VIEWS = {
   proximo: { hash: 'mes-que-vem', title: 'Mês que vem', grupo: 'dinheiro', semMes: true },
   raiox: { hash: 'raio-x', title: 'Onde gastei', grupo: 'dinheiro' },
   budget: { hash: 'orcamento', title: 'Limites', grupo: 'dinheiro' },
+  graficos: { hash: 'graficos', title: 'Gráficos', grupo: 'dinheiro', semMes: true },
+  categorias: { hash: 'categorias', title: 'Categorias', grupo: 'dinheiro', semMes: true },
   goals: { hash: 'metas', title: 'Guardado', semMes: true, grupo: 'dinheiro' },
   invest: { hash: 'investimentos', title: 'Investimentos', semMes: true, grupo: 'dinheiro' },
   contas: { hash: 'contas', title: 'Contas', grupo: 'dinheiro' },
@@ -1602,12 +1684,10 @@ document.addEventListener('keydown', (e) => {
 const semConexaoHTML = () => `<section class="empty"><h3>Não consegui abrir seus dados</h3><p>Eles continuam guardados. Veja se a internet está funcionando.</p><div class="actions"><button class="btn btn-primary" data-act="tentar-nuvem">Tentar de novo</button></div></section>`;
 function renderView() {
   const el = $('#content');
-  destroyCharts();
   if (!booted) { el.innerHTML = semConexao ? semConexaoHTML() : skeletonHTML(); return; }
-  const fn = { home: viewHome, budget: viewBudget, tx: viewTx, cartoes: viewCartoes, todomes: viewTodoMes, proximo: viewProximo, raiox: viewRaioX, dinheiro: viewDinheiro, invest: viewInvest, goals: viewGoals, contas: viewContas, reports: viewReports, tarefas: viewTarefas, habitos: viewHabitos }[ui.view];
+  const fn = { home: viewHome, budget: viewBudget, tx: viewTx, cartoes: viewCartoes, todomes: viewTodoMes, proximo: viewProximo, raiox: viewRaioX, dinheiro: viewDinheiro, invest: viewInvest, goals: viewGoals, contas: viewContas, graficos: viewGraficos, categorias: viewCategorias, reports: viewReports, tarefas: viewTarefas, habitos: viewHabitos }[ui.view];
   el.dataset.tela = ui.view;
   el.innerHTML = `<div class="view">${abasHTML()}${fn()}</div>`;
-  if (ui.view === 'reports') renderReportCharts();
 }
 /** Tarefas e hábitos trocam entre si no celular. As telas do dinheiro ficam todas em "Dinheiro", com a seta para voltar. */
 function abasHTML() {
@@ -1664,7 +1744,7 @@ function catListHTML(k) {
   if (ui.search) return list.map(linha).join('');
   const grupo = (t, l) => (l.length ? `<section><div class="section-head"><h2 class="section-title">${t}</h2></div>${l.map(linha).join('')}</section>` : '');
   const dia = list.filter((c) => c.tipo !== 'P' && !isNeutral(c.tipo));
-  return grupo('Dia a dia', dia.filter((c) => c.plan != null)) + grupo('Sem limite', dia.filter((c) => c.plan == null)) + grupo('Guardar', list.filter((c) => c.tipo === 'P')) + grupo('Não conta como gasto', list.filter((c) => isNeutral(c.tipo)));
+  return grupo('Dia a dia', dia.filter((c) => c.plan != null)) + grupo('Sem limite', dia.filter((c) => c.plan == null)) + grupo('Futuro', list.filter((c) => c.tipo === 'P')) + grupo('Não conta como gasto', list.filter((c) => isNeutral(c.tipo)));
 }
 function budgetStartHTML(k) {
   const src = findSourceMonth(k), opts = [];
@@ -1834,9 +1914,7 @@ function goalCardHTML(o) {
 function yearStats(y) {
   const keys = yearKeys(y);
   const st = keys.map(stats);
-  const withData = st.filter((s) => s.renda || s.spent || s.plan);
-  const renda = sum(st, (s) => s.renda), spent = sum(st, (s) => s.spent);
-  const consumo = sum(st, (s) => s.byTipo.N + s.byTipo.D + s.byTipo.O);
+  const meses = keys.map(mesTotal), T = somaPeriodo(meses, y);
   const catTotals = new Map();
   keys.forEach((k) => cats(k).forEach((c) => {
     if (isNeutral(c.tipo)) return;
@@ -1846,25 +1924,23 @@ function yearStats(y) {
     cur.total += v; cur.months[k] = (cur.months[k] || 0) + v; cur.tipo = c.tipo || cur.tipo;
     catTotals.set(key, cur);
   }));
-  return { keys, st, withData, renda, spent, saldo: renda - spent, savingsRate: renda > 0 ? ((renda - consumo) / renda) * 100 : null, cats: [...catTotals.values()].filter((c) => c.total > 0).sort((a, b) => b.total - a.total) };
+  return { keys, st, meses, T, tem: meses.some((m) => m.fonte) || T.anual.length > 0, cats: [...catTotals.values()].filter((c) => c.total > 0).sort((a, b) => b.total - a.total) };
 }
 function viewReports() {
   const y = ui.reportYear || parseKey(ui.month).y, ys = yearStats(y);
   const nav = `<div class="toolbar" style="margin-top:0"><button class="icon-btn" data-act="report-year" data-dir="-1" aria-label="Ano anterior">${icon('chev-l')}</button><b style="font-size:20px;min-width:62px;text-align:center">${y}</b><button class="icon-btn" data-act="report-year" data-dir="1" aria-label="Próximo ano">${icon('chev-r')}</button></div>`;
-  if (!ys.withData.length) return `${nav}${bancosDoAno(y).length ? '' : `<section class="empty"><h3>Nada anotado em ${y}</h3></section>`}${historicoHTMLdoAno(y)}`;
-  const graf = (t, id) => `<section class="card chart-card"><div class="card-title">${t}</div><div class="chart-box"><canvas id="${id}" role="img" aria-label="${t}"></canvas></div></section>`;
-  return `${nav}<div class="duo tres"><div><span>Entrou</span><b>${money(ys.renda)}</b></div><div><span>Saiu</span><b>${money(ys.spent)}</b></div><div><span>${ys.saldo < 0 ? 'Faltou' : 'Sobrou'}</span><b class="${ys.saldo < 0 ? 'neg' : ''}">${money(Math.abs(ys.saldo))}</b></div></div>
-    ${isPremium ? `<div class="grid-2" style="margin-top:14px">${graf('Mês a mês', 'chIncome')}${graf('Onde mais foi', 'chCats')}</div>`
-      : `<section class="section card locked"><div class="locked-preview" aria-hidden="true">${[40, 65, 52, 80, 45, 70, 90, 60, 75, 55, 85, 68].map((h) => `<i style="height:${h}%"></i>`).join('')}</div><div class="locked-overlay"><div><h3>Gráficos do ano</h3><button class="btn btn-primary" data-act="premium">Ver o Premium</button></div></div></section>`}
+  if (!ys.tem) return `${nav}${bancosDoAno(y).length ? '' : `<section class="empty"><h3>Nada anotado em ${y}</h3></section>`}${historicoHTMLdoAno(y)}`;
+  return `${nav}${totaisHTML(ys.T)}${notaHistHTML(ys.T, y)}
+    <button class="link-btn" data-act="ir-graficos">Ver em gráficos</button>
     <details class="mais section" data-lembrar="tabMes" ${ui.tabMesAberta ? 'open' : ''}><summary>Tabela dos meses${icon('chev-d')}</summary>${monthlyTableHTML(ys)}</details>
     ${ys.cats.length ? `<details class="mais" style="margin-top:0" data-lembrar="tabCat" ${ui.tabCatAberta ? 'open' : ''}><summary>Tabela das categorias${icon('chev-d')}</summary>${catEvolutionHTML(ys)}</details>` : ''}
     ${isPremium ? '<button class="link-btn" data-act="export-csv">Baixar a planilha</button>' : ''}
     ${historicoHTMLdoAno(y)}`;
 }
 function monthlyTableHTML(ys) {
-  const linha = (n, s, x = '') => `<tr ${x}><td>${n}</td><td>${money(s.renda)}</td><td>${money(s.spent)}</td><td class="${s.saldo < 0 ? 'neg' : ''}">${moneySigned(s.saldo)}</td></tr>`;
-  return `<div class="table-wrap"><table class="data"><thead><tr><th>Mês</th><th>Entrou</th><th>Saiu</th><th>Sobrou</th></tr></thead>
-    <tbody>${ys.st.filter((s) => s.renda || s.spent).map((s) => linha(esc(monthName(s.k)), s, `data-act="goto-month" data-key="${s.k}" style="cursor:pointer"`)).join('')}</tbody><tfoot>${linha('Total', ys)}</tfoot></table></div>`;
+  const v = valHist, linha = (n, m, at = '') => { const d = m.entrou == null || m.saiu == null ? null : round2(m.entrou - m.saiu); return `<tr ${at}><td>${n}</td><td>${v(m.entrou)}</td><td>${v(m.saiu)}</td><td class="${d < 0 ? 'neg' : ''}">${d == null ? '' : v(d)}</td></tr>`; };
+  return `<div class="table-wrap"><table class="data hist-tab"><thead><tr><th>Mês</th><th>Entrou</th><th>Saiu</th><th>Sobrou</th></tr></thead>
+    <tbody>${ys.meses.filter((m) => m.fonte).map((m) => (m.fonte === 'historico' ? linha(`${esc(monthName(m.k))}<small class="do-banco">do banco</small>`, m) : linha(esc(monthName(m.k)), m, `data-act="goto-month" data-key="${m.k}" style="cursor:pointer"`))).join('')}${ys.T.anual.map((h) => linha(`${esc(nomeHist(h))}<small class="do-banco">o ano todo</small>`, semSeu(h))).join('')}</tbody><tfoot>${linha('Total', ys.T)}</tfoot></table></div>`;
 }
 function catEvolutionHTML(ys) {
   const months = ys.keys.filter((k) => ys.st[parseKey(k).m].spent > 0);
@@ -1875,9 +1951,6 @@ function catEvolutionHTML(ys) {
   return `<div class="table-wrap"><table class="data"><thead><tr><th>Categoria</th><th>Total</th>${months.map((k) => `<th>${esc(monthShortName(k))}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
-/* Gráficos (Chart.js carregado sob demanda) */
-let charts = [];
-function destroyCharts() { charts.forEach((c) => { try { c.destroy(); } catch (e) { /* noop */ } }); charts = []; }
 const scriptCache = {};
 function loadScript(src) {
   if (!scriptCache[src]) {
@@ -1890,63 +1963,6 @@ function loadScript(src) {
   }
   return scriptCache[src];
 }
-async function renderReportCharts() {
-  if (!isPremium || !$('#chIncome')) return;
-  try { await loadScript(CHARTJS_URL); } catch (e) { toast('Não foi possível carregar os gráficos', 'error'); return; }
-  if (ui.view !== 'reports' || !$('#chIncome')) return;
-  destroyCharts();
-  const y = ui.reportYear || parseKey(ui.month).y;
-  const ys = yearStats(y);
-  const cs = getComputedStyle(document.documentElement);
-  const v = (n) => cs.getPropertyValue(n).trim();
-  const Chart = window.Chart;
-  Chart.defaults.font.family = v('--font');
-  Chart.defaults.font.size = 13;
-  Chart.defaults.color = v('--text-3');
-  const labels = MONTH_SHORT;
-  const tooltip = {
-    backgroundColor: v('--folha'), titleColor: v('--text'), bodyColor: v('--text-2'), borderColor: v('--border-2'), borderWidth: 1,
-    padding: 10, cornerRadius: 10, boxPadding: 4, usePointStyle: true,
-    callbacks: { label: (ctx) => ` ${ctx.dataset.label}: ${fmt(ctx.raw || 0)}` }
-  };
-  const scales = (stacked) => ({
-    x: { stacked, grid: { display: false }, border: { color: v('--axis') }, ticks: { color: v('--text-3'), maxRotation: 0, callback(val) { const l = this.getLabelForValue(val); return innerWidth < 640 ? l[0] : l; }, autoSkip: false } },
-    y: { stacked, grid: { color: v('--grid') }, border: { display: false }, ticks: { color: v('--text-3'), callback: (val) => fmtCompact(val), maxTicksLimit: 6 } }
-  });
-  const legend = { position: 'bottom', labels: { usePointStyle: true, pointStyle: 'rectRounded', boxWidth: 10, boxHeight: 10, padding: 16, color: v('--text-2') } };
-  const bar = { borderRadius: 4, borderSkipped: 'start', maxBarThickness: 22, borderWidth: 0 };
-  const base = (stacked, showLegend = true) => ({
-    responsive: true, maintainAspectRatio: false, animation: { duration: 500 },
-    interaction: { mode: 'index', intersect: false },
-    plugins: { legend: showLegend ? legend : { display: false }, tooltip },
-    scales: scales(stacked)
-  });
-  const ctx = (id) => $('#' + id).getContext('2d');
-  charts.push(new Chart(ctx('chIncome'), {
-    type: 'bar',
-    data: { labels, datasets: [
-      { label: 'Entrou', data: ys.st.map((s) => s.renda), backgroundColor: v('--c-in'), ...bar },
-      { label: 'Saiu', data: ys.st.map((s) => s.spent), backgroundColor: v('--c-out'), ...bar }
-    ] },
-    options: { ...base(false), datasets: { bar: { categoryPercentage: 0.7, barPercentage: 0.85 } } }
-  }));
-  const top = ys.cats.slice(0, 8);
-  const restTotal = sum(ys.cats.slice(8), (c) => c.total);
-  const catLabels = top.map((c) => c.name).concat(restTotal ? ['Outras'] : []);
-  const catVals = top.map((c) => round2(c.total)).concat(restTotal ? [round2(restTotal)] : []);
-  charts.push(new Chart(ctx('chCats'), {
-    type: 'bar',
-    data: { labels: catLabels, datasets: [{ label: 'Gasto no ano', data: catVals, backgroundColor: catLabels.map((l, i) => (restTotal && i === catLabels.length - 1 ? v('--c-other') : v('--c-cat'))), borderRadius: 4, borderSkipped: 'start', maxBarThickness: 18 }] },
-    options: {
-      ...base(false, false), indexAxis: 'y', interaction: { mode: 'nearest', axis: 'y', intersect: false },
-      scales: {
-        x: { grid: { color: v('--grid') }, border: { display: false }, ticks: { color: v('--text-3'), callback: (val) => fmtCompact(val), maxTicksLimit: 5 } },
-        y: { grid: { display: false }, border: { color: v('--axis') }, ticks: { color: v('--text-2'), callback(val) { const l = this.getLabelForValue(val); return l.length > 18 ? l.slice(0, 17) + '…' : l; } } }
-      }
-    }
-  }));
-}
-
 /* ─── Toasts e desfazer ────────────────────────────────────────────── */
 function toast(msg, type = 'success', action) {
   const box = $('#toasts');
@@ -2032,6 +2048,8 @@ function setModalBody(id, html) { const el = $(`#m-${id} .modal-body`); if (el) 
 function refreshOpenModals() {
   if (isOpen('cattx')) { const el = $('[data-cattx]'); if (el) refreshCatTx(+el.dataset.cattx); }
   if (isOpen('fatura')) refreshFatura();
+  if (isOpen('catver')) refreshCatVer();
+  if (isOpen('arrumar')) refreshArrumar();
   if (isOpen('limite')) { const el = $('[data-limite]'), c = el && ehCartao(el.dataset.limite); if (c && c.limite) el.innerHTML = limiteCorpoHTML(c); else closeModal('limite'); }
   if (isOpen('cofre')) { const el = $('[data-cofre]'), c = el && contaById(el.dataset.cofre); if (c) { el.innerHTML = cofreCorpoHTML(c); $('#m-cofre .modal-foot').innerHTML = cofrePeHTML(c); } else closeModal('cofre'); }
   if (isOpen('contaver')) { const el = $('[data-contaver]'), c = el && contaById(el.dataset.contaver); if (c) el.innerHTML = contaCorpoHTML(c); else closeModal('contaver'); }
@@ -2142,7 +2160,7 @@ function readContaField(f) {
 
 /* ─── Formulário: lançamento rápido ────────────────────────────────── */
 let quickKind = 'out', quickK = null;     // tipo e mês de destino do lançamento rápido
-const TIPO_OPTIONS = [['', 'Sem tipo'], ['N', 'Necessidade'], ['D', 'Desejo'], ['P', 'Poupança'], ['T', 'Transferência (não conta)'], ['E', 'Empréstimo (não conta)']];
+const TIPO_OPTIONS = [['', 'Sem tipo'], ['N', 'Necessidade'], ['D', 'Desejo'], ['P', 'Futuro'], ['T', 'Transferência (não conta)'], ['E', 'Empréstimo (não conta)']];
 const tipoOptions = (sel) => TIPO_OPTIONS.map(([v, l]) => `<option value="${v}" ${v === sel ? 'selected' : ''}>${l}</option>`).join('');
 function openQuick(opts = {}) {
   const k = quickK = isKey(opts.k) ? opts.k : ui.month;
@@ -2220,6 +2238,7 @@ function updateQuickSuggest() {
 /** Põe um gasto na categoria dele, criando a categoria se for a primeira vez no mês. */
 function porGasto(k, { desc, val, date, conta, cat, tipo }, extra = () => ({})) {
   let c = findCatByName(k, cat);
+  cat = nomeAtual(cat); tipo = (catItem(cat) || {}).tipo || tipo;
   if (!c) { c = { id: newId(), cat, plan: null, banco: '', tipo: tipo || '', done: false, fixa: false, transactions: [] }; catsMut(k).push(c); }
   const t = { id: newId(), desc, val, date, mao: true, ...(conta ? { conta } : {}), ...extra(c.cat, c.tipo) };
   c.transactions.push(t);
@@ -2293,9 +2312,9 @@ function openCatModal(id) {
     </div>
     <p class="hint" id="cPlanHint"></p>
     <details class="mais"><summary>Mais opções${icon('chev-d')}</summary>
-      <div class="field"><span class="label">Tipo</span><input type="hidden" name="tipo" value="${tipo}">
-        <div class="seg block" data-seg="tipo" role="group" aria-label="Tipo da categoria" style="display:grid;grid-template-columns:repeat(2,1fr)">${[['N', 'Necessidade'], ['D', 'Desejo'], ['P', 'Guardar'], ['T', 'Transferência'], ['E', 'Empréstimo'], ['', 'Nenhum']].map(([v, l]) => `<button type="button" data-act="seg" data-value="${v}" aria-pressed="${tipo === v}">${l}</button>`).join('')}</div></div>
-      ${edit ? `<label class="switch"><span class="switch-text"><b>Mudar nos próximos meses também</b></span><input type="checkbox" name="propagate"><span class="track"></span></label>` : ''}
+      <div class="field"><span class="label">Tipo <span class="opt">(em todos os meses)</span></span><input type="hidden" name="tipo" value="${tipo}">
+        <div class="seg block dois" data-seg="tipo" role="group" aria-label="Tipo da categoria">${[['N', 'Necessidade'], ['D', 'Desejo'], ['P', 'Futuro'], ['T', 'Transferência'], ['E', 'Empréstimo'], ['', 'Nenhum']].map(([v, l]) => `<button type="button" data-act="seg" data-value="${v}" aria-pressed="${tipo === v}">${l}</button>`).join('')}</div></div>
+      ${edit ? `<label class="switch"><span class="switch-text"><b>Este limite nos próximos meses também</b></span><input type="checkbox" name="propagate"><span class="track"></span></label>` : ''}
     </details>
   </form>`;
   const foot = `${edit ? `<button type="button" class="btn btn-danger shrink" data-act="delete-cat" data-id="${c.id}" aria-label="Excluir categoria" title="Excluir categoria">${icon('trash', 'i-sm')}</button>` : ''}<button type="button" class="btn btn-ghost" data-close>Cancelar</button><button type="submit" class="btn btn-primary" form="catForm">${edit ? 'Salvar' : 'Criar'}</button>`;
@@ -2311,6 +2330,7 @@ function setSeg(btn) {
   seg.dataset.touched = '1';
   if (form && form.id === 'catForm') updatePlanHint();
   if (form && form.id === 'goalForm') updateGoalForm();
+  if (form && form.id === 'catEditForm') pintarCatEdit();
 }
 /** Sugere a média do que foi gasto nos últimos meses. */
 function updatePlanHint() {
@@ -2343,48 +2363,36 @@ function saveCatForm(f) {
   const id = f.dataset.id ? +f.dataset.id : null;
   const name = f.cat.value.trim().replace(/\s+/g, ' ');
   if (!name) return markInvalid(f.cat, 'Dê um nome à categoria');
-  if (cats(k).some((c) => norm(c.cat) === norm(name) && c.id !== id)) return markInvalid(f.cat, 'Já existe uma categoria com esse nome neste mês');
+  if (cats(k).some((c) => norm(c.cat) === norm(name) && c.id !== id)) return markInvalid(f.cat, id == null ? 'Já existe uma categoria com esse nome neste mês' : `Já existe ${name}. Para juntar as duas, abra Categorias`);
   let plan = null;
   if (f.plan.value.trim()) {
     plan = parseMoney(f.plan.value);
     if (isNaN(plan) || plan < 0) return markInvalid(f.plan, 'Limite inválido');
   }
-  const fields = { cat: name, plan, tipo: f.tipo.value, fixa: f.fixa.checked };
+  const fields = { plan, fixa: f.fixa.checked }, tipo = f.tipo.value;
   const dia = Math.round(+f.dia.value || 0), porDia = (c) => { if (fields.fixa && dia >= 1 && dia <= 31) c.dia = dia; else delete c.dia; return c; };
   if (id != null) {
     const c = findCat(k, id);
     if (!c) return;
-    const oldName = c.cat;
+    const antes = c.cat;
+    if (norm(name) !== norm(antes) && existeCat(name)) return markInvalid(f.cat, `Já existe ${existeCat(name).name}. Para juntar as duas, abra Categorias`);
+    if (name !== antes) renomearCat(antes, name);                     // o nome e o tipo são da categoria: valem em todos os meses
+    if (tipo !== c.tipo) definirTipo(name, tipo);
     porDia(Object.assign(c, fields));
     let n = 0;
-    if (f.propagate && f.propagate.checked) {
-      Object.keys(data.db).filter((x) => x > k).forEach((x) => {
-        const o = findCatByName(x, oldName) || findCatByName(x, name);
-        if (o && !(o !== c && cats(x).some((z) => z !== o && norm(z.cat) === norm(name)))) { Object.assign(o, { cat: name, plan, tipo: fields.tipo, fixa: fields.fixa }); porDia(o); n++; }
-      });
-    }
+    if (f.propagate && f.propagate.checked) Object.keys(data.db).filter((x) => x > k).forEach((x) => { const o = findCatByName(x, name); if (o) { porDia(Object.assign(o, fields)); n++; } });
     toast(n ? `Salvo, e em mais ${plural(n, 'mês', 'meses')}` : 'Salvo');
   } else {
-    catsMut(k).push(porDia({ id: newId(), banco: '', ...fields, done: false, transactions: [] }));
+    const sei = existeCat(name);
+    if (!sei) soltarNome(name);
+    catsMut(k).push(porDia({ id: newId(), cat: sei ? sei.name : name, banco: '', tipo: sei ? sei.tipo : tipo, ...fields, done: false, transactions: [] }));
+    if (sei && tipo !== sei.tipo) definirTipo(sei.name, tipo);
     toast(`${name} entrou nos limites`);
   }
   save(); closeModal('cat'); renderAll(); refreshOpenModals();
 }
-async function deleteCat(id) {
-  const k = ui.month;
-  const c = findCat(k, id);
-  if (!c) return;
-  if (c.transactions.length) {
-    const ok = await confirmDialog({ title: `Excluir “${c.cat}”?`, text: `A categoria e ${plural(c.transactions.length, 'lançamento', 'lançamentos')} (${fmt(txTotal(c))}) serão removidos de ${monthLabel(k)}.`, confirm: 'Excluir', danger: true });
-    if (!ok) return;
-  }
-  const snap = snapshot();
-  parcelasFora(c.transactions);
-  data.db[k] = cats(k).filter((x) => x.id !== id);
-  if (!data.db[k].length) delete data.db[k];
-  save(); closeModal('cat'); closeModal('cattx'); renderAll();
-  undoToast(`Categoria “${c.cat}” excluída`, snap);
-}
+/** Excluir em Limites é o mesmo que em Categorias: o que está dentro ganha outro lugar antes. */
+function deleteCat(id) { const c = findCat(ui.month, id); if (c) excluirCat(c.cat, ui.month); }
 
 /* ─── Lançamentos de uma categoria ─────────────────────────────────── */
 function catTxBodyHTML(k, c) {
@@ -2423,12 +2431,13 @@ function openTxEdit(catId, txId, k = ui.month) {
   const t = c && c.transactions.find((x) => x.id === txId);
   if (!t) return;
   if (t.compra && compraById(t.compra)) { openCompra(t.compra); return; }
+  const outras = knownCategories().filter((x) => !findCatByName(k, x.name)).sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
   const body = `<form data-form="tx" id="txForm" data-k="${k}" data-cat="${c.id}" data-tx="${t.id}" autocomplete="off" novalidate>
     <div class="field"><label for="tVal">Quanto</label><input class="input input-money" id="tVal" name="val" inputmode="decimal" value="${moneyInput(t.val)}" autofocus></div>
     <div class="field"><label for="tDesc">Onde foi</label><input class="input" id="tDesc" name="desc" maxlength="120" value="${esc(t.desc)}" placeholder="${esc(c.cat)}"></div>
     <div class="row-2 keep">
       <div class="field"><label for="tDate">Dia</label><input class="input" type="date" id="tDate" name="date" value="${esc(t.date)}" data-input="fatura-tx"></div>
-      <div class="field"><label for="tCat">Categoria</label><select class="input" id="tCat" name="cat">${cats(k).map((x) => `<option value="${x.id}" ${x.id === c.id ? 'selected' : ''}>${esc(x.cat)}</option>`).join('')}</select></div>
+      <div class="field"><label for="tCat">Categoria</label><select class="input" id="tCat" name="cat">${cats(k).map((x) => `<option value="${x.id}" ${x.id === c.id ? 'selected' : ''}>${esc(x.cat)}</option>`).join('')}${outras.length ? `<optgroup label="Outras">${outras.map((x) => `<option value="n:${esc(x.name)}">${esc(x.name)}</option>`).join('')}</optgroup>` : ''}</select></div>
     </div>
     ${contaFieldHTML('tConta', t.conta)}
     <div class="field" data-fatura-tx hidden><label for="tFat">Entra na fatura de</label><select class="input" id="tFat" name="fat" data-change="fat-pick"></select></div>
@@ -2463,13 +2472,13 @@ function saveTxForm(f) {
   Object.assign(t, { val, desc: f.desc.value.trim(), date });
   if (conta) t.conta = conta; else delete t.conta;
   if (f.fat.value && f.fat.value !== f.fat.dataset.auto) t.fat = f.fat.value; else delete t.fat;
-  let target = findCat(k, +f.cat.value) || c;
+  let target = (f.cat.value.startsWith('n:') ? linhaNoMes(k, f.cat.value.slice(2)) : findCat(k, +f.cat.value)) || c;
   const moved = target !== c;
   if (m !== k) { if (data.prefs.autoPlan) ensureMonthPlanned(m); target = makeCat(m, target.cat, target.tipo); }
   if (target !== c) {
     c.transactions = c.transactions.filter((x) => x !== t);
     target.transactions.push(t);
-    if (m !== k) limparCatVazia(k, c);
+    limparCatVazia(k, c);
   }
   save(); closeModal('tx'); renderAll(); refreshOpenModals();
   toast(m !== k ? `Lançamento movido para ${monthName(m).toLowerCase()}` : moved ? `Lançamento movido para ${target.cat}` : 'Lançamento atualizado');
@@ -2715,7 +2724,7 @@ function saveAporteForm(f) {
   if (f.budget.checked) {
     const name = isParc ? 'Parcelas' : 'Metas e objetivos';
     let c = findCatByName(k, name);
-    if (!c) { c = { id: newId(), cat: name, plan: null, banco: '', tipo: isParc ? 'D' : 'P', done: false, fixa: false, transactions: [] }; catsMut(k).push(c); }
+    if (!c) { c = { id: newId(), cat: nomeAtual(name), plan: null, banco: '', tipo: (catItem(nomeAtual(name)) || {}).tipo || (isParc ? 'D' : 'P'), done: false, fixa: false, transactions: [] }; catsMut(k).push(c); }
     c.transactions.push({ id: newId(), desc: o.nome, val, date: defaultDateFor(k) });
   }
   save(); closeModal('aporte'); renderAll();
@@ -2805,7 +2814,7 @@ function suggestBudget() {
   Object.entries(SUGGESTED_BUDGET).forEach(([tipo, list]) => list.forEach(([name, w]) => {
     if (findCatByName(k, name)) return;
     const plan = renda > 0 ? Math.max(Math.round((renda * data.rulePcts[tipo] / 100 * w) / 10) * 10, 0) : null;
-    catsMut(k).push({ id: newId(), cat: name, plan, banco: '', tipo, done: false, fixa: tipo === 'N' || name === 'Assinaturas', transactions: [] });
+    catsMut(k).push({ id: newId(), cat: nomeAtual(name), plan, banco: '', tipo: (catItem(nomeAtual(name)) || {}).tipo || tipo, done: false, fixa: tipo === 'N' || name === 'Assinaturas', transactions: [] });
     n++;
   }));
   if (!n) { toast('O modelo já está aplicado', 'info'); return; }
@@ -2815,11 +2824,12 @@ function suggestBudget() {
 async function clearMonth() {
   const k = ui.month;
   if (!cats(k).length) return;
-  const ok = await confirmDialog({ title: `Apagar os limites de ${monthLabel(k)}?`, text: `As ${cats(k).length} categorias e os gastos deste mês somem. Dá para desfazer logo em seguida.`, confirm: 'Apagar', danger: true });
+  const ok = await confirmDialog({ title: `Apagar os limites de ${monthLabel(k)}?`, text: 'Os gastos já anotados ficam. Dá para desfazer logo em seguida.', confirm: 'Apagar', danger: true });
   if (!ok) return;
   const snap = snapshot();
-  parcelasFora(allTx(k));
-  delete data.db[k];
+  data.db[k] = cats(k).filter((c) => c.transactions.length);
+  cats(k).forEach((c) => { c.plan = null; c.fixa = false; c.done = false; delete c.dia; });
+  if (!data.db[k].length) delete data.db[k];
   save(); renderAll();
   undoToast(`Limites de ${monthLabel(k)} apagados`, snap);
 }
@@ -2952,7 +2962,7 @@ function applyTheme() {
   const pref = LS.get('theme') || 'system';
   const dark = pref === 'dark' || (pref === 'system' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
   Marca.tema(dark);
-  if (!$('#app').hidden) { renderChrome(); if (ui.view === 'reports' && charts.length) renderReportCharts(); }
+  if (!$('#app').hidden) renderChrome();
   else if (!$('#loginScreen').hidden) corDaBarra();
 }
 function togglePrivacy(force) {
@@ -3174,7 +3184,7 @@ function pluggyGuess(pcat, kind) {
   if (kind === 'in') return { cat: name, tipo: '', source: 'pluggy' };
   const known = knownCategories().find((c) => norm(c.name) === norm(name));
   const rule = AUTO_RULES.find((r) => r.cat === name);
-  return { cat: known ? known.name : name, tipo: known && known.tipo ? known.tipo : rule ? rule.tipo : inferTipo(name), source: 'pluggy' };
+  return comNomeAtual({ cat: known ? known.name : name, tipo: known && known.tipo ? known.tipo : rule ? rule.tipo : inferTipo(name), source: 'pluggy' });
 }
 const NEUTRAL_RE = /transferencia entre contas|mesma titularidade|pagamento de fatura|pagamento recebido|resgate/;
 const BILL_RE = /pagamento de fatura|pagto fatura|pag fatura|pagamento fatura|fatura (do )?cartao|credit card payment/;
@@ -3295,6 +3305,7 @@ function markDupsIn(items, monthOf) {
 function makeCat(k, name, tipo) {
   let c = findCatByName(k, name);
   if (c) return c;
+  name = nomeAtual(name); tipo = (catItem(name) || {}).tipo || tipo;
   let prev = null;
   for (let i = 1; i <= 12 && !prev; i++) prev = findCatByName(shiftKey(k, -i), name);
   c = { id: newId(), cat: name, plan: prev && data.prefs.autoPlan ? prev.plan : null, banco: prev ? prev.banco : '', tipo: prev ? prev.tipo : tipo || '', done: false, fixa: prev ? prev.fixa : false, ...(prev && prev.dia ? { dia: prev.dia } : {}), transactions: [] };
@@ -4238,6 +4249,8 @@ if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListen
 <script src="investir.js"></script>
 <script src="acessos.js"></script>
 <script src="historico.js"></script>
+<script src="categorias.js"></script>
+<script src="graficos.js"></script>
 <script src="rotina.js"></script>
 <script src="hoje.js"></script>
 <script src="comeco.js"></script>

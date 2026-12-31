@@ -86,7 +86,7 @@ function recParaFora(r, k = currentKey()) {
 
 const REPETE = { semana: 'semana', mes: 'mes' };
 const tarefaParaFora = (t) => ({ id: String(t.id), titulo: t.txt, descricao: t.nota || null, data: t.data || null, area: t.area || null, repete: t.rep || null, feitaEm: t.feita || null });
-const mesHist = (h) => ({ [h.k.length === 4 ? 'ano' : 'mes']: h.k, entrou: h.entrou, saiu: h.saiu, saldo: h.saldo, observacao: h.obs || null });
+const mesHist = (h) => ({ [h.k.length === 4 ? 'ano' : 'mes']: h.k, entrou: h.entrou, saiu: h.saiu, saldo: h.saldo, ...(h.cartao ? {} : { transferenciasEntrou: h.entrouSeu == null ? null : h.entrouSeu, transferenciasSaiu: h.saiuSeu == null ? null : h.saiuSeu }), observacao: h.obs || null });
 const bancoHistParaFora = (b) => ({ banco: b.nome, cartao: b.cartao, entrou: b.entrou, saiu: b.saiu, ultimoSaldo: b.ultimo ? b.ultimo.saldo : null, ultimoSaldoEm: b.ultimo ? b.ultimo.k : null, observacao: b.ano && b.ano.obs ? b.ano.obs : null, meses: (b.meses.length ? b.meses : b.ano ? [b.ano] : []).map(mesHist) });
 /** O banco pelo nome, com o jeito de escrever do app, ou um banco que não está na lista dele. */
 function lerBanco(v) {
@@ -143,7 +143,7 @@ const LER = {
     if (!/^20\d\d$/.test(ano)) recusar(400, '"ano" precisa ser um ano, no formato AAAA.');
     return { ano, bancos: bancosDoAno(ano).filter((b) => !so || norm(b.nome) === norm(so.nome) || (so.banco && b.banco === so.banco)).map(bancoHistParaFora) };
   },
-  categorias: () => ({ categorias: knownCategories().map((c) => ({ nome: c.name, tipo: ({ N: 'necessidade', D: 'desejo', P: 'futuro', T: 'transferencia', E: 'emprestimo' })[c.tipo] || null })) })
+  categorias: () => ({ categorias: knownCategories().map((c) => ({ nome: c.name, tipo: ({ N: 'necessidade', D: 'desejo', P: 'futuro', T: 'transferencia', E: 'emprestimo' })[c.tipo] || null, nomesAntigos: (catItem(c.name) || { de: [] }).de.map((x) => x.nome) })) })
 };
 
 /* ─── Escrita ──────────────────────────────────────────────────────── */
@@ -161,7 +161,7 @@ const ESCREVER = {
       (data.rendas[k] || (data.rendas[k] = [])).push(e);
       return { id: `e${e.id}`, tipo: 'entrada', data: date, nome: e.desc, valor: val, categoria: cat || null, conta: conta ? { id: conta.id, nome: conta.nome, saldo: contaSaldo(conta).val } : null };
     }
-    const g = !b.categoria && desc ? guessCategory(desc) : null, nome = lerTexto(b.categoria, 60) || (g ? g.cat : ''), sei = knownCategories().find((c) => norm(c.name) === norm(nome));
+    const g = !b.categoria && desc ? guessCategory(desc) : null, nome = nomeAtual(lerTexto(b.categoria, 60) || (g ? g.cat : '')), sei = knownCategories().find((c) => norm(c.name) === norm(nome));
     if (!nome) recusar(400, 'Não sei a categoria deste gasto. Mande "categoria".');
     const cat = sei ? sei.name : nome, tipo = sei ? sei.tipo : (g && g.tipo) || inferTipo(nome), n = b.parcelas == null ? 1 : +b.parcelas;
     if (!Number.isInteger(n) || n < 1 || n > 120) recusar(400, '"parcelas" vai de 1 a 120.');
@@ -266,6 +266,13 @@ ESCREVER.historico = ([], b) => {
   if (!isKey(k) && !/^20\d\d$/.test(k)) recusar(400, 'Mande "mes", no formato AAAA-MM, ou "ano", no formato AAAA.');
   ['entrou', 'saiu'].forEach((c) => { if (b[c] != null && b[c] !== '') v[c] = lerValor(b[c], c, true); });
   if (b.saldo != null && b.saldo !== '') { v.saldo = typeof b.saldo === 'number' ? round2(b.saldo) : parseMoney(b.saldo); if (!isFinite(v.saldo) || Math.abs(v.saldo) > 1e9) recusar(400, '"saldo" precisa ser um número, em reais.'); }
+  // Quanto daquilo foi dinheiro da pessoa mudando de conta: sai da soma dos gráficos e de O ano
+  [['transferenciasEntrou', 'entrou'], ['transferenciasSaiu', 'saiu']].forEach(([campo, c]) => {
+    if (b[campo] == null || b[campo] === '') return;
+    const ja = data.historico.find((x) => x.id === idHist({ ...onde, k, cartao: b.cartao === true })), max = v[c] != null ? v[c] : ja && ja[c];
+    v[c + 'Seu'] = lerValor(b[campo], campo, true);
+    if (max == null || v[c + 'Seu'] > max) recusar(400, `"${campo}" não pode passar de "${c}".`);
+  });
   const obs = lerCurto(b.observacao, 'observacao', 140);
   if (!Object.keys(v).length && !obs) recusar(400, 'Mande "entrou", "saiu", "saldo" ou "observacao".');
   const h = gravarHist({ ...onde, k, ...v, obs, cartao: b.cartao === true }), l = bancosDoAno(k.slice(0, 4)).find((x) => x.meses.includes(h) || x.ano === h), i = l.meses.indexOf(h), furo = i > 0 ? furoHist(h, l.meses[i - 1]) : 0;
@@ -274,14 +281,14 @@ ESCREVER.historico = ([], b) => {
 
 /* ─── Porta de entrada ─────────────────────────────────────────────── */
 function atender(entrada) {
-  const { metodo, rota, q, corpo, campos, precos, copia } = JSON.parse(entrada), [nome, ...resto] = rota, mapa = metodo === 'GET' ? LER : ESCREVER;
+  const { metodo, rota, q, corpo, campos, precos, copia, copiaCats } = JSON.parse(entrada), [nome, ...resto] = rota, mapa = metodo === 'GET' ? LER : ESCREVER;
   try {
     if (!Object.prototype.hasOwnProperty.call(mapa, nome) || nome === 'guardado' || resto.length > (metodo === 'GET' ? 1 : 2) || (metodo !== 'GET' && resto.length && !['contas', 'cartoes', 'cofrinhos', 'investimentos', 'tarefas'].includes(nome)) || (nome === 'tarefas' && resto.length === 1) || (resto.length && metodo === 'GET' && !['contas', 'cartoes', 'cofrinhos', 'investimentos'].includes(nome)) || (resto.length !== 2 && ['cofrinhos', 'investimentos', 'contas', 'cartoes'].includes(nome) && metodo !== 'GET')) recusar(404, 'Este endereço não existe. Veja o API.md.');
     const raw = fromFS(campos);
     if (isLegacy(raw)) recusar(409, 'Abra o app uma vez para atualizar os seus dados.');
     // Um aparelho com a versão antiga pode ter gravado sem os campos novos: marca como incompleta e deixa o app devolver
     const esq = num((raw.meta || {}).esq);
-    data = deserialize(esq < ESQ ? devolverNovos(raw, null, { 2: esq < 2, 3: esq < 3, 4: esq < 4, 5: esq === 4.5 || !!copia, copia: copia ? fromFS(copia) : null }) : raw);
+    data = deserialize(esq < ESQ ? devolverNovos(raw, null, { 2: esq < 2, 3: esq < 3, 4: esq < 4, 5: esq === 4.5 || (esq < 5 && !!copia), 6: esq === 5.5 || !!copiaCats, copia: copia ? fromFS(copia) : null }) : raw);
     fbUser = { uid: 'api' };
     // Preço do Tesouro de hoje, se já saiu depois da última vez que o app abriu
     (precos || []).forEach((p) => data.contas.forEach((c) => { if (ehTesouro(c) && c.inv.titulo === p.titulo && c.inv.venc === p.venc && p.em > (c.inv.puEm || '')) Object.assign(c.inv, { pu: p.venda, puEm: p.em, taxa: p.taxa }); }));

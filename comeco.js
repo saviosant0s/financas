@@ -107,7 +107,7 @@ const PERGUNTAS = [
       const k = currentKey(), h = todayISO();
       for (const l of $$('.conta-linha', f)) {
         const [n, v, d] = ['cnome', 'cval', 'cdia'].map((x) => l.querySelector(`[name="${x}"]`));
-        const nome = str(n.value).slice(0, 60), val = parseMoney(v.value), dia = Math.round(+d.value || 0);
+        const nome = nomeAtual(str(n.value).slice(0, 60)), val = parseMoney(v.value), dia = Math.round(+d.value || 0);
         if (!nome || !v.value.trim()) continue;
         if (!(val > 0)) return markInvalid(v, 'Informe um valor');
         if (dia < 0 || dia > 31) return markInvalid(d, 'O dia vai de 1 a 31');

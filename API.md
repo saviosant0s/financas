@@ -55,7 +55,7 @@ Onde aparece `{id}`, vale o id ou o nome (`/contas/Nubank`).
 | `GET /movimentos` | Extrato do mês. `?mes=` |
 | `GET /historico?ano=2026` | O que cada banco movimentou no ano, mês a mês. `?banco=` escolhe um |
 | `GET /tarefas` | Tarefas por fazer. `?feitas=1` traz as feitas |
-| `GET /categorias` | Categorias que você já usa |
+| `GET /categorias` | Suas categorias, com o tipo e os nomes antigos que levam a cada uma |
 
 Opções:
 
@@ -146,7 +146,7 @@ Opcionais: `categoria`, `diaUtil` (`true`: `dia` é o quinto dia útil, por exem
 { "banco": "Nubank", "mes": "2026-01", "entrou": 1500, "saiu": 1420.50, "saldo": 310.20, "observacao": "Entrou o 13º" }
 ```
 
-É para meses que não estão anotados no app. Aparece em O ano e não entra em nenhuma outra conta. Um pedido por mês. Mandar o mesmo mês de novo troca só os campos que vieram. Pode faltar valor, desde que venha pelo menos um campo. Para o ano inteiro em um número só, `"ano": "2026"` no lugar de `mes`. Para fatura de cartão, `"cartao": true`. `observacao` vai até 140 letras. Em `naoBate` vem a diferença, quando saldo anterior + entrou - saiu não dá o saldo.
+É para meses que não estão anotados no app. Aparece em O ano e em Gráficos, e só entra na soma do mês que não tem nenhum lançamento seu. Um pedido por mês. Mandar o mesmo mês de novo troca só os campos que vieram. Pode faltar valor, desde que venha pelo menos um campo. Para o ano inteiro em um número só, `"ano": "2026"` no lugar de `mes`. Para fatura de cartão, `"cartao": true` (não entra na soma). `transferenciasEntrou` e `transferenciasSaiu`, opcionais, dizem quanto daquilo foi dinheiro seu mudando de conta, e saem da soma. `observacao` vai até 140 letras. Em `naoBate` vem a diferença, quando saldo anterior + entrou - saiu não dá o saldo.
 
 ### `POST /tarefas`: algo para fazer
 

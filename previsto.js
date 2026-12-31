@@ -282,7 +282,7 @@ function montarRec({ kind, desc, val, cat = '', conta = '', dia, util, ate }) {
   let tipo = '';
   if (kind === 'out') {
     const g = cat ? null : guessCategory(desc);
-    cat = cat || (g ? g.cat : desc);
+    cat = nomeAtual(cat || (g ? g.cat : desc));
     const c = knownCategories().find((x) => norm(x.name) === norm(cat));
     if (c) { cat = c.name; tipo = c.tipo; } else tipo = (g && g.tipo) || inferTipo(cat) || inferTipo(desc);
   }

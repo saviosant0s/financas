@@ -7,7 +7,8 @@ const { HttpError, handler } = require('../_lib/pluggy');
 const { abrirToken, sessaoDe, lerDoc, gravarDocs, paraFS, deFS } = require('../_lib/acesso');
 const { atender } = require('../_lib/app');
 const tesouro = require('../tesouro');
-const COPIA_OFICIAL = 'financas_antes_da_oficial';             // a mesma que o app faz (COPIAS, no index.html)
+const COPIA_OFICIAL = 'financas_antes_da_oficial';             // as mesmas que o app faz (COPIAS, no index.html)
+const COPIA_CATEGORIAS = 'financas_antes_das_categorias';
 const LEMBRA = 7 * 864e5, MAX_FEITOS = 150;                    // por quanto tempo um Idempotency-Key vale
 
 let precos = null;                                             // { em, titulos, ate }
@@ -49,9 +50,11 @@ module.exports = handler(['GET', 'POST'], async (req, res) => {
       return void res.status(201).json(JSON.parse(ja.r));
     }
     // Gravada por uma versão que somava a recorrência na fatura: a cópia de antes diz quais acertos já passaram para o jeito novo
-    const velha = !(((conta.campos.meta || {}).mapValue || {}).fields || {}).oficial, copia = velha ? await lerDoc(s, COPIA_OFICIAL) : null;
+    const meta = ((conta.campos.meta || {}).mapValue || {}).fields || {}, velha = !meta.oficial, esq = meta.esq ? Number(deFS(meta.esq)) || 0 : 0;
+    // Sem o registro das categorias: guarda uma cópia antes, ou, se já havia uma, quem gravou foi um aparelho com a versão anterior
+    const semCats = esq < 5.5, [copia, copiaCats] = await Promise.all([velha ? lerDoc(s, COPIA_OFICIAL) : null, semCats ? lerDoc(s, COPIA_CATEGORIAS) : null]);
     const temTitulo = JSON.stringify(conta.campos.meta || '').includes('{"stringValue":"tesouro"}');
-    const out = atender({ metodo, rota, q, corpo, campos: conta.campos, copia: copia ? copia.campos : null, precos: temTitulo ? await precosDeHoje() : [] });
+    const out = atender({ metodo, rota, q, corpo, campos: conta.campos, copia: copia ? copia.campos : null, copiaCats: !!copiaCats, precos: temTitulo ? await precosDeHoje() : [] });
     const agora = Date.now(), uso = { tokens: paraFS({ [id]: { uso: agora } }) };
     if (!out.campos) {
       if (agora - (a.uso || 0) > 6e4) await gravarDocs(s, [{ doc: 'acessos', campos: uso, mascara: [`tokens.${id}.uso`], versao: acessos.versao }]).catch(() => {});
@@ -64,7 +67,8 @@ module.exports = handler(['GET', 'POST'], async (req, res) => {
     }
     try {
       // Os dois documentos vão juntos e só se ninguém mexeu neles desde a leitura
-      await gravarDocs(s, [...(velha && !copia ? [{ doc: COPIA_OFICIAL, campos: { ...conta.campos, backupAt: { doubleValue: agora } }, nova: true }] : []), { doc: 'financas', campos: out.campos, versao: conta.versao }, { doc: 'acessos', campos, mascara, versao: acessos.versao }]);
+      const guardar = [velha && !copia && COPIA_OFICIAL, semCats && !copiaCats && COPIA_CATEGORIAS].filter(Boolean).map((doc) => ({ doc, campos: { ...conta.campos, backupAt: { doubleValue: agora } }, nova: true }));
+      await gravarDocs(s, [...guardar, { doc: 'financas', campos: out.campos, versao: conta.versao }, { doc: 'acessos', campos, mascara, versao: acessos.versao }]);
       return void res.status(out.status).json(out.corpo);
     } catch (e) {
       if (!e.conflito) throw e;

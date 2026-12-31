@@ -2,8 +2,9 @@
 /* =====================================================================
    HISTÓRICO — o que cada banco movimentou em um mês, em campos: entrou,
    saiu, saldo final e uma observação curta. Mora dentro de "O ano".
-   É só consulta: não entra nos totais do app, para nada contar duas vezes.
-   data.historico: { id, banco ou nome, cartao, k: 'AAAA-MM' ou 'AAAA', entrou, saiu, saldo, obs, orig }
+   Entra nos totais só no mês em que a pessoa não tem extrato (mesTotal), para nada contar duas vezes.
+   data.historico: { id, banco ou nome, cartao, k: 'AAAA-MM' ou 'AAAA', entrou, saiu, saldo, entrouSeu, saiuSeu, obs, orig }
+   entrouSeu e saiuSeu: quanto daquilo foi transferência entre contas da própria pessoa. Sai da soma.
    O registro do ano ('AAAA') guarda a observação geral e os textos de onde os números vieram.
    ===================================================================== */
 
@@ -143,6 +144,7 @@ function gravarHist(h) {
   let r = data.historico.find((x) => x.id === novo.id);
   if (!r) data.historico.push(r = novo);
   ['entrou', 'saiu', 'saldo'].forEach((c) => { if (h[c] != null) r[c] = round2(h[c]); });
+  if (!r.cartao) ['entrou', 'saiu'].forEach((c) => { const s = c + 'Seu', v = h[s] != null ? h[s] : r[s]; if (v != null && r[c] != null) r[s] = round2(clamp(v, 0, Math.max(r[c], 0))); });
   if (h.obs) r.obs = str(h.obs).slice(0, 140);
   if (h.orig && h.orig.length) r.orig = [...new Set((r.orig || []).concat(h.orig))].slice(0, 20);
   return r;
@@ -170,6 +172,59 @@ function furoHist(h, antes) {
   if (!antes || antes.saldo == null || h.saldo == null || h.entrou == null || h.saiu == null || antes.k !== shiftKey(h.k, -1)) return 0;
   const d = round2(h.saldo - (antes.saldo + h.entrou - h.saiu));
   return Math.abs(d) < 0.01 ? 0 : d;
+}
+
+/* ─── Quanto cada mês somou: extrato ou histórico, nunca os dois ───── */
+/** A pessoa anotou algo no mês? Parcela que o app lança sozinho não conta: o mês continua sem extrato. */
+const temExtrato = (k) => incomes(k).length > 0 || cats(k).some((c) => c.transactions.some((t) => !t.compra));
+/** Entrou e saiu de um registro, já sem as transferências que a pessoa descontou. */
+const semSeu = (h) => ({ entrou: h.entrou == null ? null : round2(h.entrou - (h.entrouSeu || 0)), saiu: h.saiu == null ? null : round2(h.saiu - (h.saiuSeu || 0)) });
+const faltaDescontar = (h) => (h.entrou != null && h.entrouSeu == null) || (h.saiu != null && h.saiuSeu == null);
+/**
+ * O que entrou e saiu no mês e de onde veio o número: 'extrato', 'historico' ou '' (sem dados).
+ * A fatura do cartão no histórico fica fora: o pagamento dela já saiu da conta.
+ */
+function mesTotal(k) {
+  const h = data.historico.filter((x) => x.k === k && !x.cartao && (x.entrou != null || x.saiu != null));
+  if (h.length && !temExtrato(k)) {
+    const l = h.map(semSeu), soma = (c) => { const v = l.filter((x) => x[c] != null); return v.length ? round2(sum(v, (x) => x[c])) : null; };
+    return { k, fonte: 'historico', entrou: soma('entrou'), saiu: soma('saiu'), comTransf: h.some(faltaDescontar) };
+  }
+  const s = stats(k);
+  return { k, fonte: temExtrato(k) || s.renda || s.spent ? 'extrato' : '', entrou: s.renda, saiu: s.spent, comTransf: false };
+}
+/** Soma dos meses. Com o ano todo, entra também o banco que só tem o total do ano, se nenhum mês do ano tiver extrato. */
+function somaPeriodo(l, ano) {
+  const anual = !ano || l.some((m) => m.fonte === 'extrato') ? [] : bancosDoAno(ano).filter((b) => !b.cartao && b.ano && (b.ano.entrou != null || b.ano.saiu != null) && !b.meses.some((x) => x.entrou != null || x.saiu != null)).map((b) => b.ano);
+  const todos = l.filter((m) => m.fonte).concat(anual.map(semSeu)), T = { ks: l.map((m) => m.k), anual, hist: l.filter((m) => m.fonte === 'historico'), entrou: round2(sum(todos, (m) => m.entrou)), saiu: round2(sum(todos, (m) => m.saiu)) };
+  T.sobrou = round2(T.entrou - T.saiu); T.comTransf = T.hist.some((m) => m.comTransf) || anual.some(faltaDescontar);
+  return T;
+}
+
+/* ─── Descontar as transferências entre contas da pessoa ───────────── */
+/** Os registros que estão entrando na soma do período, um por linha, com quanto foi transferência. */
+function openDescontar(de, ate, ano) {
+  const l = somaPeriodo(Array.from({ length: monthsBetween(de, ate) + 1 }, (_, i) => mesTotal(shiftKey(de, i))), +ano || 0), hs = data.historico.filter((h) => !h.cartao && (h.entrou != null || h.saiu != null) && (l.hist.some((m) => m.k === h.k) || l.anual.includes(h))).sort((a, b) => a.k.localeCompare(b.k) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  const campo = (h, c, t) => (h[c] == null ? '<span></span>' : `<label><span>${t} ${money(h[c])}</span><span class="input-wrap"><span class="prefix">R$</span><input class="input" name="${c}Seu" inputmode="decimal" placeholder="0,00" value="${h[c + 'Seu'] == null ? '' : moneyInput(h[c + 'Seu'])}" aria-label="Transferências no que ${c} em ${esc(quandoHist(h.k))}, ${esc(h.nome)}"></span></label>`);
+  openModal({ id: 'descontar', title: 'Descontar transferências', sub: 'Quanto de cada valor foi dinheiro seu mudando de conta', width: 520, body: `<form data-form="descontar" id="descontarForm" autocomplete="off" novalidate>${hs.map((h) => `<div class="desconta" data-id="${esc(h.id)}"><b>${esc(quandoHist(h.k)).replace(/^./, (a) => a.toUpperCase())}<small>${esc(h.nome)}</small></b>${campo(h, 'entrou', 'Entrou')}${campo(h, 'saiu', 'Saiu')}</div>`).join('')}</form>`,
+    foot: '<button type="button" class="btn btn-ghost" data-close>Cancelar</button><button type="submit" class="btn btn-primary" form="descontarForm">Salvar</button>' });
+}
+/** Campo vazio é "ainda não sei". Zero diz que não houve transferência. */
+function saveDescontar(f) {
+  const l = [];
+  for (const el of $$('.desconta', f)) {
+    const h = data.historico.find((x) => x.id === el.dataset.id);
+    for (const i of $$('input', el)) {
+      const c = i.name, v = i.value.trim() ? parseMoney(i.value) : null, max = h[c.replace('Seu', '')];
+      if (v != null && (isNaN(v) || v < 0)) return markInvalid(i, 'Valor inválido');
+      if (v > max) return markInvalid(i, `Não pode passar de ${fmt(max)}`);
+      l.push([h, c, v]);
+    }
+  }
+  const snap = snapshot();
+  l.forEach(([h, c, v]) => { if (v == null) delete h[c]; else h[c] = round2(v); });
+  save(); closeModal('descontar'); renderAll();
+  undoToast('Transferências descontadas', snap);
 }
 
 /* ─── A parte de "O ano" ───────────────────────────────────────────── */
@@ -265,6 +320,8 @@ function salvarHist(f) {
   const snap = snapshot();
   if (antes) data.historico = data.historico.filter((x) => x !== antes);
   const r = { ...h, ...(antes && antes.orig ? { orig: antes.orig } : {}) };
+  // Corrigiu o valor: o desconto continua, se ainda couber nele
+  ['entrou', 'saiu'].forEach((c) => { if (antes && antes[c + 'Seu'] != null && r[c] != null) r[c + 'Seu'] = Math.min(antes[c + 'Seu'], Math.max(r[c], 0)); });
   if (!r.obs) delete r.obs;
   data.historico.push(r);
   abrirBancoHist(r);
@@ -384,6 +441,7 @@ function lerColado(f) {
 /* ─── Ligações com a página ────────────────────────────────────────── */
 document.addEventListener('toggle', (e) => { const d = e.target.dataset && e.target.dataset.hist; if (!d) return; ui.histAberto = ui.histAberto || new Set(); if (e.target.open) ui.histAberto.add(d); else ui.histAberto.delete(d); }, true);
 Object.assign(ACTIONS, {
+  'hist-descontar': (el) => openDescontar(el.dataset.de, el.dataset.ate, el.dataset.ano),
   'hist-rever': () => reverTarefas(),
   'hist-colar': () => openColar(),
   'hist-novo': (el) => {
@@ -401,5 +459,5 @@ Object.assign(ACTIONS, {
   'rev-arquivar': (el) => { const s = revisao.soltos.splice(+el.dataset.i, 1)[0], snap = snapshot(); arquivarTarefas([s.tarefa]); save(); if (!revisao.soltos.length && !revisao.grupos.length) closeModal('histrev'); else pintarRevisao(); renderAll(); undoToast('Foi para o Arquivo', snap); },
   'rev-passar': (el) => passarGrupo(el.dataset.id)
 });
-Object.assign(FORMS, { hist: (f) => salvarHist(f), 'hist-colar': (f) => lerColado(f) });
+Object.assign(FORMS, { descontar: (f) => saveDescontar(f), hist: (f) => salvarHist(f), 'hist-colar': (f) => lerColado(f) });
 Object.assign(CHANGES, { 'hist-banco': () => pintarHistForm() });

@@ -22,7 +22,7 @@
      accent:           botão principal e o que está escolhido.
      c1, c2, c3:       bloco escuro, aviso e "feito" (e o texto de cada um).
      l1..l4:           as camadas do mês (fixas, dia a dia, guardado, sobra).
-     n, d, p:          necessidade, desejo e poupança (testadas para daltonismo). */
+     n, d, p:          necessidade, desejo e futuro (testadas para daltonismo). */
   var VISUAIS = {
     castelo: {
       nome: 'Castelo',
