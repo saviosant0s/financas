@@ -4,19 +4,41 @@
    Lê o arquivo, mostra a prévia (passo 3 da janela de importar) e só grava quando a pessoa confirma (passo 4 conta o que entrou).
    Repetido é mesma data, mesmo valor e mesmo nome: pula. O mesmo arquivo de novo não entra, cada movimento tem uma impressão digital (ext 'csv:…').
    Dinheiro entre contas da pessoa, aplicação e pagamento de fatura viram transferência de um lado só: cartão, cofrinho e fatura não mudam.
+   A regra do que é entrada de verdade está em soMudou. O que ficou fora da soma, e por quê, aparece em origem.js.
    Cada extrato fica em data.extratos, e tudo que veio nele leva o lote. Desfazer tira só o que tem o lote.
    ===================================================================== */
 'use strict';
 
 const EXTRATO_MAX = 900000;       // a conta inteira é um documento só, e ele tem limite de 1 MB na nuvem
-const RE_APLICA = /\b(aplicacao|aplicacoes|resgate|rdb|cdb|lci|lca|caixinhas?|cofrinhos?|rende facil|dinheiro (reservado|retirado|guardado)|reserva (por|programada)|tesouro direto|poupanca)\b/;
-const RE_FATURA = /\b(pagamento|pagto|pgto|pag|debito)\b.*\b(fatura|fat|cartao)\b|\bfatura (do |de )?cartao\b/;
+const RE_APLICA = /\b(aplicacao|aplicacoes|resgate(?! (de )?(cashback|pontos|milhas))|rdb|cdb|lci|lca|caixinhas?|cofrinhos?|rende facil|dinheiro (reservado|retirado|guardado)|reserva (por|programada)|poupanca)\b/;
+const RE_TESOURO = /\btesouro (direto|selic|ipca|prefixado|renda|educa)|\btd (selic|ipca|pre)/;
+// Compra no débito também diz "cartão": só é fatura quando o que se paga é o cartão
+const RE_FATURA = /\b(pagamento|pagto|pgto|pag|debito)\b.*\b(fatura|fat)\b|\bfatura (do |de )?cartao\b|\b(pagamento|pagto|pgto|pag) (do |de )?cartao\b(?! (de )?deb)|\bdeb(ito)? aut\w*.*\bcartao\b/;
+const RE_DO_CARTAO = /\bvalor adicionado\b.*\bcartao de credito\b/;
 const RE_CONTA_DE_CASA = /\b(vivo|claro|tim|oi|energ\w*|agua|luz|internet|net|enel|copel|cemig|light|sabesp|celular|telefone)\b/;
-const RE_MINHA = /mesma titularidade|mesmo titular|entre (minhas )?contas/;
+const RE_TITULAR = /mesma titularidade|mesmo titular/, RE_ENTRE = /entre (minhas )?contas/;
+/** O nome da conta do Google, em palavras. Sem sobrenome não dá para reconhecer ninguém. */
+const meuNome = () => { const l = idNome(fbUser && fbUser.displayName).split(' ').filter((w) => w.length > 1); return l.length > 1 ? l : null; };
+/** Começa com o primeiro nome e traz o último, ou só tem palavras do nome dela. O banco às vezes corta o fim. */
+function pareceEu(nome) {
+  const eu = meuNome(), n = idNome(nome).split(' ').filter((w) => /[a-z]/.test(w) && !/^(d[aeo]s?|e)$/.test(w)), ult = eu && eu[eu.length - 1], fim = n[n.length - 1] || '';
+  return !!eu && n.length > 1 && n[0] === eu[0] && (n.includes(ult) || (fim.length > 2 && ult.startsWith(fim)) || n.every((w) => eu.includes(w)));
+}
 /** É a própria pessoa? Pelo nome da conta do Google ou porque ela disse que esse nome é dela. */
-function ehEu(nome) {
-  const p = pessoaPeloNome(nome), eu = idNome(fbUser && fbUser.displayName).split(' ').filter((w) => w.length > 1), n = idNome(nome).split(' ');
-  return p ? !!p.eu : eu.length > 1 && n.includes(eu[0]) && n.includes(eu[eu.length - 1]);
+function ehEu(nome) { const p = pessoaPeloNome(nome); return p ? !!p.eu : pareceEu(nome); }
+/**
+ * O dinheiro só mudou de lugar? Diz por quê: 'minha' (outra conta da pessoa), 'guardado' (RDB, caixinha), 'tesouro', 'fatura' ou 'cartao' (veio do limite).
+ * Vazio é entrada ou gasto de verdade. Pix com o nome de outra pessoa é sempre de verdade, qualquer que seja o banco dela.
+ */
+function soMudou(raw, sai) {
+  const quem = quemDoPix(raw), n = norm(semOBanco(raw));
+  if (RE_TITULAR.test(norm(raw))) return 'minha';
+  if (quem) return ehEu(quem) ? 'minha' : '';
+  if (RE_TESOURO.test(n)) return 'tesouro';
+  if (RE_APLICA.test(n)) return 'guardado';
+  if (!sai && RE_DO_CARTAO.test(n)) return 'cartao';
+  if (sai && RE_FATURA.test(n) && !RE_CONTA_DE_CASA.test(n)) return 'fatura';
+  return RE_ENTRE.test(n) ? 'minha' : '';
 }
 
 /* ─── Ler o arquivo ────────────────────────────────────────────────── */
@@ -97,12 +119,12 @@ async function lerExtratos(files) {
 /* ─── O que cada linha é ───────────────────────────────────────────── */
 /** Gasto, entrada ou transferência, e em que categoria. Primeiro o que a pessoa já disse; palpite só para categoria que ela tem. */
 function classificar(it) {
-  const p = it.quem && pessoaById(it.quem), r = findRule(it.raw, it.kind) || findRule(it.nome, it.kind), n = norm(it.raw), sai = it.kind === 'out';
+  const p = it.quem && pessoaById(it.quem), r = findRule(it.raw, it.kind) || findRule(it.nome, it.kind), sai = it.kind === 'out', por = soMudou(it.raw, sai);
   if (p && p.eu) return { como: 't' };
   if (p && p.cat && sai) return { como: 'g', cat: nomeAtual(p.cat) };
   if (r && r.ign) return { como: 'x' };
   if (r && r.cat) return { como: 'g', cat: sai ? nomeAtual(r.cat) : r.cat };
-  if ((sai && RE_FATURA.test(n) && !RE_CONTA_DE_CASA.test(n)) || RE_APLICA.test(n) || RE_MINHA.test(n) || (it.pix && ehEu(it.pix))) return { como: 't' };
+  if (por) return { como: 't' };
   const g = guessCategory(it.nome, it.kind);
   return { como: 'g', cat: g && (g.source !== 'rule' || !sai || existeCat(g.cat)) ? g.cat : '', dica: g ? g.cat : '' };
 }
@@ -136,7 +158,7 @@ function montarExtrato() {
 const extDe = (conta, it) => 'csv:' + digital(`${conta}|${it.id}`);
 /**
  * dup: 'ext' (já veio deste extrato) | 'igual' (mesma data, valor e nome) | 'par' (mesma data e valor, outro nome). Cada lançamento do app vale por um só do extrato.
- * Transferência já anotada casa pelo valor e pelo dia. O que o app marcou sozinho (conta de todo mês) casa em até 7 dias.
+ * Transferência já anotada casa pelo valor e pelo dia, mas só com o que também é transferência: um Pix de outra pessoa no mesmo dia é outro dinheiro. O que o app marcou sozinho (conta de todo mês) casa em até 7 dias.
  */
 function marcarRepetidos() {
   const ex = imp.ex, conta = ex.conta, usados = new Set(), porExt = new Map(), porDia = new Map(), porMes = new Map();
@@ -153,8 +175,14 @@ function marcarRepetidos() {
     const x = (porDia.get(`${it.kind}|${cent(it.val)}|${it.date}`) || []).find((y) => livre(y) && !y.tf && nomesDe(y.t).some((n) => meus.includes(n)));
     if (x) marca(it, x, 'igual');
   });
-  soltos().forEach((it) => { const x = (porMes.get(`${it.kind}|${cent(it.val)}`) || []).find((y) => y.tf && livre(y) && daysApart(y.date, it.date) <= (y.t.fat ? 3 : 1)); if (x) marca(it, x, 'igual'); });
   soltos().forEach((it) => {
+    const x = (porMes.get(`${it.kind}|${cent(it.val)}`) || []).find((y) => y.tf && livre(y) && daysApart(y.date, it.date) <= (y.t.fat ? 3 : 1));
+    if (!x) return;
+    if (it.como === 't') { marca(it, x, 'igual'); return; }
+    marca(it, x, 'par'); it.quase = !it.pix;                    // sem nome de ninguém, é mais fácil ser a mesma
+  });
+  soltos().forEach((it) => {
+    it.quase = false;
     const l = (porMes.get(`${it.kind}|${cent(it.val)}`) || []).filter((y) => livre(y) && !y.tf);
     const x = l.find((y) => y.date === it.date) || l.find((y) => y.t.rec && daysApart(y.date, it.date) <= 7) || l.find((y) => !y.date && y.k === it.k && nomesDe(y.t).some((n) => n === idNome(it.nome)));
     if (!x) return;
@@ -202,7 +230,7 @@ function extratoHTML() {
     ${sem.length ? `<div class="section-head"><h3 class="section-title">Sem categoria</h3><span class="lado" data-ex-sem>${R.sem || 'tudo resolvido'}</span></div>${gruposExHTML(sem, 'sem')}` : ''}
     ${dobra('gastos', 'Gastos', sec('gastos'), (l) => gruposExHTML(l, 'gastos'))}
     ${dobra('entradas', 'Entradas', sec('entradas'), (l) => gruposExHTML(l, 'entradas'))}
-    ${dobra('transf', 'Transferências e faturas, fora do gasto', sec('transf'), (l) => gruposExHTML(l, 'transf'))}
+    ${dobra('transf', 'Fora da soma', sec('transf'), (l) => gruposExHTML(l, 'transf'))}
     ${dobra('ja', 'Já existem', jas, (l) => l.map((i) => linhaExHTML(i, i.dup === 'igual')).join(''))}
     ${chaveHTML('Lembrar o que eu escolher para os próximos', '', `data-change="ex-lembrar" ${ex.lembrar ? 'checked' : ''}`)}`;
 }
@@ -226,8 +254,10 @@ function gruposExHTML(l, id) {
     return `<div class="reclas"><span class="nome">${esc(nomeEx(i))}<small>${x.length === 1 ? fmtDateShort(i.date) : `${x.length} vezes`}, ${i.kind === 'in' ? '+' : ''}${money(val)}</small></span><span class="ex-para"><select class="input" data-change="ex-para" data-g="${esc(i.g)}" aria-label="O que é ${esc(nomeEx(i))}">${opcoesEx(i)}</select>${dica ? `<button type="button" class="chip" data-act="ex-dica" data-g="${esc(i.g)}">${esc(dica)}</button>` : ''}</span></div>`; }).join('')
     + (gs.length > N && !tudo ? `<button type="button" class="link-btn" data-act="ex-mais" data-id="${id}">Ver mais ${gs.length - N}</button>` : '');
 }
+/** Por que a linha fica fora. O que não tem motivo próprio só fica fora se for dinheiro da pessoa. */
+const porQueEx = (i) => soMudou(i.raw, i.kind === 'out') || 'minha';
 function opcoesEx(i) {
-  const fixas = `<option value="__t" ${i.como === 't' ? 'selected' : ''}>Transferência</option><option value="__x" ${i.como === 'x' ? 'selected' : ''}>Não trazer</option>`, sel = i.como === 'g' ? i.cat : '';
+  const fixas = `<option value="__t" ${i.como === 't' ? 'selected' : ''}>${ROTULO_FORA[porQueEx(i)]}</option><option value="__x" ${i.como === 'x' ? 'selected' : ''}>Não trazer</option>`, sel = i.como === 'g' ? i.cat : '';
   if (i.kind === 'out') return `${destinosHTML([], sel, 'Sem categoria', true)}${fixas}`;
   const l = [...new Set(knownIncomeCats().concat(sel || []))];
   return `<option value="">Entrada</option>${l.map((n) => `<option value="${esc(n)}" ${norm(n) === norm(sel) && i.como === 'g' ? 'selected' : ''}>${esc(n)}</option>`).join('')}${fixas}`;
@@ -262,15 +292,18 @@ function gravarExtrato() {
   montarExtrato();                                            // refeito com a conta certa e com o que houver de novo no app
   const R = resumoExtrato(), lote = novoId('').slice(-6), antes = contaSaldo(c).val, feitos = new Set(), T = { g: 0, e: 0, t: 0, sem: 0 };
   R.l.forEach((i) => {
-    if (i.pix && !i.quem && !ehEu(i.pix)) i.quem = (pessoaPeloNome(i.pix) || criarPessoa(semGrito(i.pix), i.pix, { lote })).id;
+    if (i.pix && !i.quem) { const p = pessoaPeloNome(i.pix) || (ehEu(i.pix) ? null : criarPessoa(semGrito(i.pix), i.pix, { lote })); if (p) i.quem = p.id; }
     // O que a pessoa escolheu na tela vale para os próximos: no destinatário, ou na regra do lugar
     if (i.mao && ex.lembrar && !feitos.has(i.g)) {
       const p = pessoaById(i.quem);
       feitos.add(i.g);
-      if (p && i.como === 't') { p.eu = true; p.cat = ''; } else if (p && i.kind === 'out') { delete p.eu; p.cat = i.cat; } else if (i.como === 'g' && i.cat) rememberRule(i.nome, i.kind, i.cat);
+      if (p && i.como === 't') { p.eu = true; p.certo = true; p.cat = ''; } else if (p && i.kind === 'out') { delete p.eu; delete p.certo; p.cat = i.cat; } else {
+        if (p) { delete p.eu; delete p.certo; }
+        if (i.cat) rememberRule(i.nome, i.kind, i.cat);
+      }
     }
     const base = { id: newId(), desc: i.nome, val: i.val, date: i.date, lote, ...(i.quem ? { quem: i.quem } : {}) }, ext = extDe(c.id, i);
-    if (i.como === 't') { data.transf.push({ ...base, de: i.kind === 'out' ? c.id : '', para: i.kind === 'in' ? c.id : '', ext: [ext] }); T.t++; }
+    if (i.como === 't') { data.transf.push({ ...base, de: i.kind === 'out' ? c.id : '', para: i.kind === 'in' ? c.id : '', ext: [ext], ...(porQueEx(i) === 'minha' ? { seu: true } : {}) }); T.t++; }
     else if (i.kind === 'in') { (data.rendas[i.k] || (data.rendas[i.k] = [])).push({ ...base, conta: c.id, ext, ...(i.cat ? { cat: i.cat } : {}) }); T.e++; }
     else { linhaNoMes(i.k, i.cat || 'Sem categoria').transactions.push({ ...base, conta: c.id, ext }); T.g++; if (!i.cat) T.sem++; }
   });
@@ -278,8 +311,14 @@ function gravarExtrato() {
   _extIndex = null;
   const dito = criou && str(ex.saldoNovo) ? parseMoney(ex.saldoNovo) : NaN;
   if (!isNaN(dito)) segurarSaldo(c, dito); else if (!criou && ex.manter) segurarSaldo(c, antes);
-  data.extratos.push({ id: lote, em: new Date().toISOString(), conta: c.id, nome: c.nome, banco: histDoExtrato(R.ks).id, de: R.de, ate: R.ate, n: R.n, manter: !criou && !!ex.manter, ...(criou ? { nova: true } : {}) });
+  data.extratos.push({ id: lote, em: new Date().toISOString(), conta: c.id, nome: c.nome, banco: histDoExtrato(R.ks).id, de: R.de, ate: R.ate, n: R.n, manter: !criou && !!ex.manter, ...(criou ? { nova: true } : {}), tot: totaisDoArquivo() });
   return { ...T, n: R.n, ja: R.ja, ks: R.ks, lote, nome: c.nome };
+}
+/** Quanto entrou e saiu em cada mês, como está no arquivo. É com isto que "De onde vem" confere a soma. */
+function totaisDoArquivo() {
+  const m = {};
+  imp.ex.itens.forEach((i) => { const x = m[i.k] || (m[i.k] = [0, 0]), l = i.kind === 'in' ? 0 : 1; x[l] = round2(x[l] + i.val); });
+  return m;
 }
 async function trazerExtrato() {
   const ex = imp.ex;
@@ -304,7 +343,7 @@ function extratoFeitoHTML() {
   const f = imp.feito, l = (n, t) => (n ? `<div class="linha"><span class="nome">${t}</span><span class="val">${n}</span></div>` : '');
   return `<div class="abre"><div class="lbl">${esc(f.nome)}, ${mesesFalados(f.ks)}</div><div class="num">${plural(f.n, 'lançamento entrou', 'lançamentos entraram')}</div></div>
     ${f.sem ? `<button type="button" class="linha prox arrumar" data-act="ex-resolver"><span class="nome">${plural(f.sem, 'gasto sem categoria', 'gastos sem categoria')}<small>Toque para resolver</small></span>${icon('chev-r', 'i-sm')}</button>` : ''}
-    ${l(f.g, 'Gastos')}${l(f.e, 'Entradas')}${l(f.t, 'Transferências, fora do gasto')}${l(f.ja, 'Já existiam, pulados')}
+    ${l(f.g, 'Gastos')}${l(f.e, 'Entradas')}${l(f.t, 'Fora da soma: suas contas, RDB e fatura')}${l(f.ja, 'Já existiam, pulados')}
     <div class="hist-pe"><button type="button" class="link-btn" data-act="ir-graficos">Ver em Gráficos</button><button type="button" class="link-btn" data-act="ex-outro">Trazer outro mês</button><button type="button" class="link-btn" data-act="ex-desfazer" data-id="${esc(f.lote)}">Desfazer</button></div>`;
 }
 
@@ -333,23 +372,6 @@ const contaEmUso = (id) => data.extratos.some((x) => x.conta === id) || data.tra
 function extratosTrazidosHTML() {
   const l = data.extratos.slice().sort((a, b) => b.de.localeCompare(a.de) || b.em.localeCompare(a.em)), linha = (x) => `<div class="linha"><span class="nome">${esc(mesesFalados([...new Set([x.de.slice(0, 7), x.ate.slice(0, 7)])]).replace(/^./, (a) => a.toUpperCase()))}<small>${esc((contaById(x.conta) || x).nome)}, ${plural(x.n, 'lançamento', 'lançamentos')}</small></span><button type="button" class="btn btn-secondary btn-sm" data-act="ex-desfazer" data-id="${esc(x.id)}">Desfazer</button></div>`;
   return l.length ? `<div class="section-head"><h3 class="section-title">Extratos trazidos</h3></div>${l.slice(0, 4).map(linha).join('')}${l.length > 4 ? `<details class="mais"><summary>Ver mais ${l.length - 4}${icon('chev-d')}</summary>${l.slice(4).map(linha).join('')}</details>` : ''}` : '';
-}
-
-/* ─── Transferência de um lado só: ver e corrigir ──────────────────── */
-function openTransfSolta(t) {
-  const sai = !!contaById(t.de), c = contaById(t.de) || contaById(t.para);
-  openModal({ id: 'transfsolta', title: esc(nomeQuem(t) || t.desc || 'Transferência'), sub: esc(`${c.nome}, ${fmtDay(t.date).toLowerCase()}`), width: 440, body: `<form data-form="transfsolta" id="transfSoltaForm" data-id="${t.id}"><div class="abre"><div class="lbl">${sai ? 'Saiu' : 'Entrou'}</div><div class="num">${money(t.val)}</div></div>
-      <div class="field"><label for="tsO">O que é</label><select class="input" id="tsO" name="oque"><option value="__t">Transferência, não é ${sai ? 'gasto' : 'entrada'}</option>${sai ? destinosHTML([], '', 'Gasto sem categoria').replace('value=""', 'value="Sem categoria"') : '<option value="__e">Entrada</option>'}</select></div></form>`,
-    foot: `<button type="button" class="btn btn-danger shrink" data-act="tf-del" data-id="${t.id}" aria-label="Excluir" title="Excluir">${icon('trash', 'i-sm')}</button><button type="submit" class="btn btn-primary" form="transfSoltaForm">Salvar</button>` });
-}
-function saveTransfSolta(f) {
-  const t = data.transf.find((x) => x.id === +f.dataset.id), v = f.oque.value;
-  if (!t || v === '__t') { closeModal('transfsolta'); return; }
-  const snap = snapshot(), k = t.date.slice(0, 7), base = { id: newId(), desc: t.desc, val: t.val, date: t.date, conta: t.de || t.para, ...(t.ext && t.ext[0] ? { ext: t.ext[0] } : {}), ...(t.lote ? { lote: t.lote } : {}), ...(t.quem ? { quem: t.quem } : {}) };
-  data.transf = data.transf.filter((x) => x !== t);
-  if (v === '__e') (data.rendas[k] || (data.rendas[k] = [])).push(base); else linhaNoMes(k, v).transactions.push(base);
-  save(); closeModal('transfsolta'); renderAll(); refreshOpenModals();
-  undoToast(v === '__e' ? 'Agora conta como entrada' : `Agora é gasto em ${v}`, snap);
 }
 
 /* ─── Ligações com a página ────────────────────────────────────────── */
@@ -386,6 +408,5 @@ Object.assign(CHANGES, {
     openCatEdit('', (nome) => { escolherEx(g, nome); refreshImport(); });
   }
 });
-Object.assign(FORMS, { transfsolta: (f) => saveTransfSolta(f) });
 /* Guarda quais partes da prévia estão abertas, para a lista não fechar quando ela é refeita */
 document.addEventListener('toggle', (e) => { const d = e.target; if (d.dataset && d.dataset.exSec && imp && imp.ex) imp.ex.ver[d.dataset.exSec] = d.open; }, true);

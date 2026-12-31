@@ -185,21 +185,22 @@ const faltaDescontar = (h) => (h.entrou != null && h.entrouSeu == null) || (h.sa
 /**
  * O que entrou e saiu no mês e de onde veio o número: 'extrato', 'historico', 'misto' (extrato de um banco e histórico de outro) ou '' (sem dados).
  * O extrato em arquivo substitui o histórico do banco dele naquele mês. O que foi anotado à mão substitui todos.
+ * Dinheiro entre contas da pessoa, RDB e pagamento de fatura não somam, e investimento vem separado, em investiu (origem.js).
  * A fatura do cartão no histórico fica fora: o pagamento dela já saiu da conta. hs: os registros do histórico que entraram na soma.
  */
 function mesTotal(k) {
   const lotes = extratosDo(k), mao = temMao(k), tem = temExtrato(k);
   const hs = mao ? [] : data.historico.filter((x) => x.k === k && !x.cartao && (x.entrou != null || x.saiu != null) && !lotes.some((y) => y.banco === idHist({ ...x, k: '' })));
   const l = hs.map(semSeu), soma = (c) => { const v = l.filter((x) => x[c] != null); return v.length ? round2(sum(v, (x) => x[c])) : null; };
-  if (hs.length && !tem) return { k, fonte: 'historico', entrou: soma('entrou'), saiu: soma('saiu'), comTransf: hs.some(faltaDescontar), hs };
-  const s = stats(k);
-  return { k, fonte: hs.length ? 'misto' : tem || s.renda || s.spent ? 'extrato' : '', entrou: round2(s.renda + (soma('entrou') || 0)), saiu: round2(s.spent + (soma('saiu') || 0)), comTransf: hs.some(faltaDescontar), hs, soLote: tem && !mao };
+  if (hs.length && !tem) return { k, fonte: 'historico', entrou: soma('entrou'), saiu: soma('saiu'), investiu: 0, comTransf: hs.some(faltaDescontar), hs };
+  const s = stats(k), inv = investidoNoMes(k);
+  return { k, fonte: hs.length ? 'misto' : tem || s.renda || s.spent || lotes.length ? 'extrato' : '', entrou: round2(s.renda + (soma('entrou') || 0)), saiu: round2(s.spent - inv.gasto + (soma('saiu') || 0)), investiu: inv.total, comTransf: hs.some(faltaDescontar), hs, soLote: tem && !mao };
 }
 /** Soma dos meses. Com o ano todo, entra também o banco que só tem o total do ano, se nenhum mês do ano foi anotado à mão nem veio do extrato dele. */
 function somaPeriodo(l, ano) {
   const anual = !ano || l.some((m) => m.fonte === 'extrato' && !m.soLote) ? [] : bancosDoAno(ano).filter((b) => !b.cartao && !data.extratos.some((x) => x.banco === b.id && +x.de.slice(0, 4) <= ano && +x.ate.slice(0, 4) >= ano) && b.ano && (b.ano.entrou != null || b.ano.saiu != null) && !b.meses.some((x) => x.entrou != null || x.saiu != null)).map((b) => b.ano);
   const todos = l.filter((m) => m.fonte).concat(anual.map(semSeu)), T = { ks: l.map((m) => m.k), anual, hist: l.filter((m) => m.hs.length), entrou: round2(sum(todos, (m) => m.entrou)), saiu: round2(sum(todos, (m) => m.saiu)) };
-  T.sobrou = round2(T.entrou - T.saiu); T.comTransf = T.hist.some((m) => m.comTransf) || anual.some(faltaDescontar);
+  T.sobrou = round2(T.entrou - T.saiu); T.investiu = round2(sum(l, (m) => m.investiu || 0)); T.comTransf = T.hist.some((m) => m.comTransf) || anual.some(faltaDescontar);
   return T;
 }
 

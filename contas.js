@@ -298,7 +298,7 @@ function editarTransf(id) {
   const a = contaById(t.de), b = contaById(t.para);
   if (t.fat && ehCartao(t.para)) openPagarFatura(t.para, t.fat, id);
   else if (a && b) openTransfer({ id });
-  else if ((a || b).tipo === 'conta' && !t.aj) openTransfSolta(t);
+  else if ((a || b).tipo === 'conta' && !t.aj) openOque(t);
   else openCofreMov((a || b).id, !!a, t);
 }
 

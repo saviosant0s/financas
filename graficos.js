@@ -53,15 +53,22 @@ function grafMesHTML() {
     <div class="toolbar">${segGraf('gr-per', [['6', '6 meses'], ['12', '12 meses'], ['ano', 'Ano']], g.per, 'Período')}${ano ? `<span class="gr-ano"><button class="icon-btn" data-act="gr-ano" data-v="-1" aria-label="Ano anterior">${icon('chev-l')}</button><b>${ano}</b><button class="icon-btn" data-act="gr-ano" data-v="1" aria-label="Próximo ano">${icon('chev-r')}</button></span>` : ''}</div>`;
   if (!com.length && !T.anual.length) return `${cab}<p class="gr-nada">Sem dados ${ano ? `em ${ano}` : 'neste período'}. Traga o extrato do banco ou anote o que entra e o que sai.</p><button class="btn btn-secondary btn-sm" data-act="open-import" data-tab="file">Trazer extrato</button>`;
   const nada = (v, cls = '') => (v == null ? '<span class="muted">não sei</span>' : money(v, cls)), sobrou = m.entrou != null && m.saiu != null ? round2(m.entrou - m.saiu) : null;
-  const ler = `<div><b>${mesTitulo(m.k)}</b>${m.fonte === 'extrato' ? `<button class="link-btn" data-act="ir-extrato" data-k="${m.k}">Ver extrato</button>` : m.fonte === 'misto' ? `<span class="muted">extrato e histórico ${esc([...new Set(m.hs.map((h) => h.nome))].join(' e '))}</span>` : m.fonte ? '<span class="muted">do histórico do banco</span>' : ''}</div><div>${!m.fonte ? '<span class="muted">sem dados</span>' : `<span>entrou ${nada(m.entrou)}</span><span>saiu ${nada(m.saiu)}</span>${sobrou == null ? '' : `<span>${sobrou < 0 ? 'faltou' : 'sobrou'} ${money(Math.abs(sobrou), sobrou < 0 ? 'neg' : '')}</span>`}`}</div>`;
-  return `${cab}${totaisHTML(T)}
+  const ler = `<div><b>${mesTitulo(m.k)}</b>${m.fonte ? `<button class="link-btn" data-act="og-abrir" data-k="${m.k}">De onde vem</button>` : ''}${m.fonte === 'misto' ? `<span class="muted">extrato e histórico ${esc([...new Set(m.hs.map((h) => h.nome))].join(' e '))}</span>` : m.fonte === 'historico' ? '<span class="muted">do histórico do banco</span>' : ''}</div><div>${!m.fonte ? '<span class="muted">sem dados</span>' : `<span>entrou ${nada(m.entrou)}</span><span>saiu ${nada(m.saiu)}</span>${sobrou == null ? '' : `<span>${sobrou < 0 ? 'faltou' : 'sobrou'} ${money(Math.abs(sobrou), sobrou < 0 ? 'neg' : '')}</span>`}${m.investiu ? `<span>investido ${money(m.investiu)}</span>` : ''}`}</div>${foraHTML(m)}`;
+  const ver = paraConferir(ks), conferir = ver.length ? `<button class="linha prox arrumar" data-act="og-ver"><span class="nome">${fmt(round2(sum(ver, (g) => g.veio + g.foi)))} para conferir<small>Estão fora da soma, e podem ser entrada ou gasto de verdade</small></span>${icon('chev-r', 'i-sm')}</button>` : '';
+  return `${cab}${totaisHTML(T)}${conferir}
     <div class="gr-ler" aria-live="polite">${ler}</div>
     ${colunasHTML({ id: 'mes', cols, sel: g.sel, nome: 'Entrou e saiu, mês a mês' })}
     ${legendaHTML([['entrou', 'Entrou'], ['saiu', 'Saiu'], hist && ['saiu h', 'Do histórico do banco'], com.length < l.length && ['nada', 'Sem dados']])}
     ${notaHistHTML(T, ano)}`;
 }
+/** O que passou pelas contas no mês e não soma. O caminho para ver cada um é "De onde vem". */
+function foraHTML(m) {
+  if (!m.fonte || m.fonte === 'historico') return '';
+  const f = movimentosDoMes(m.k).fora, v = [['entrou', 'in'], ['saiu', 'out']].map(([t, d]) => [t, somaMov(doLado(f, d))]).filter(([, x]) => x);
+  return v.length ? `<div class="gr-fora"><span>fora da soma: ${v.map(([t, x]) => `${t} ${money(x)}`).join(', ')}</span></div>` : '';
+}
 /** Entrou, Saiu e Sobrou do período. Os mesmos números em Gráficos e em O ano. */
-const totaisHTML = (T) => `<div class="duo tres"><div><span>Entrou</span><b>${money(T.entrou)}</b></div><div><span>Saiu</span><b>${money(T.saiu)}</b></div><div><span>${T.sobrou < 0 ? 'Faltou' : 'Sobrou'}</span><b class="${T.sobrou < 0 ? 'neg' : ''}">${money(Math.abs(T.sobrou))}</b></div></div>`;
+const totaisHTML = (T) => `<div class="duo tres"><div><span>Entrou</span><b>${money(T.entrou)}</b></div><div><span>Saiu</span><b>${money(T.saiu)}</b></div><div><span>${T.sobrou < 0 ? 'Faltou' : 'Sobrou'}</span><b class="${T.sobrou < 0 ? 'neg' : ''}">${money(Math.abs(T.sobrou))}</b></div></div>${T.investiu ? `<p class="hint">Investido: ${money(T.investiu)}, separado do que saiu.</p>` : ''}`;
 /** De onde vieram os números que não são do extrato, e o caminho para descontar as transferências. */
 function notaHistHTML(T, ano) {
   if (!T.hist.length && !T.anual.length) return '';

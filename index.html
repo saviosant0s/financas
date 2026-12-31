@@ -206,7 +206,7 @@ addEventListener('error', function (e) {
    Marca e cores: marcas.js · visual: estilo.css · tela Hoje e agenda:
    hoje.js · onde gastei, plano e fatura em PDF: dinheiro.js · cartões,
    faturas e parcelas: cartoes.js e bancos.js · todo mês, mês que vem e cofrinhos:
-   previsto.js · histórico por banco: historico.js · categorias: categorias.js · gráficos: graficos.js · extrato do banco: extrato.js ·
+   previsto.js · histórico por banco: historico.js · categorias: categorias.js · gráficos: graficos.js · extrato do banco: extrato.js · o que soma e o que fica fora: origem.js ·
    destinatários: destinatarios.js · modo de manutenção e cópias: manutencao.js · tarefas e hábitos: rotina.js · primeiros passos: comeco.js
    Seções: constantes · utilitários · dados/migração · cálculos ·
            armazenamento/sincronização · autenticação · views · modais ·
@@ -378,7 +378,7 @@ function parseDateLoose(s, fallbackYear) {
   Desde o nível 6 (categorias.js e historico.js):
     meta.categorias: { id, nome, tipo ('' = o de cada mês), de: nomes que hoje levam a esta, { id: nome normalizado, nome, tipo, j: juntada (sem j = nome antigo dela mesma) } }
     lançamento: era (categoria de onde ele veio quando a pessoa juntou) · histórico: entrouSeu, saiuSeu (transferências entre contas da pessoa, que saem da soma)
-    meta.pessoas (destinatarios.js): { id, nome: apelido, nomes: como o banco escreve, { id: nome normalizado, nome }, cat: categoria padrão, eu: é a própria pessoa }
+    meta.pessoas (destinatarios.js): { id, nome: apelido, nomes: como o banco escreve, { id: nome normalizado, nome }, cat: categoria padrão, eu: é a própria pessoa, certo: ela confirmou }
     meta.extratos (extrato.js): extratos trazidos · meta.copias (manutencao.js): cópias que dá para voltar
     lançamento, entrada e transferência: lote (extrato de onde veio), quem (destinatário), ext 'csv:…' (impressão digital do movimento no extrato)
   Fatura é sempre o mês em que ela vence. O que ainda vai vir é calculado, nunca gravado nos meses.
@@ -534,6 +534,7 @@ function normalizeData(d) {
     if (t.aj) tf.aj = true;                                        // acerto de saldo ou rendimento: só um lado
     ['qs', 'qe'].forEach((q) => { if (num(t[q]) > 0) tf[q] = round6(num(t[q])); });   // títulos do Tesouro que saíram de "de" e entraram em "para"
     if (t.qa) tf.qa = true;                                        // quantidade calculada pelo preço do dia
+    if (t.seu) tf.seu = true;                                      // é dinheiro da própria pessoa: ela disse, ou o banco disse
     ['lote', 'quem'].forEach((c) => { if (str(t[c])) tf[c] = str(t[c]); });
     if (!tf.id || usedTf.has(tf.id)) fixIds.push(tf); else usedTf.add(tf.id);
     return tf;
@@ -629,10 +630,10 @@ function normalizeData(d) {
   out.categorias = lerCategorias(d.categorias);
   lerPessoas(d.pessoas, out);
   aplicarCategorias(out, fixIds);
-  // Extratos trazidos: { id, em: quando, conta, nome da conta, banco: histórico que ele substitui, '-' = nenhum, de, ate: dias, n: quantos entraram, manter: o saldo de hoje ficou igual, nova: a conta nasceu com ele }
+  // Extratos trazidos: { id, em: quando, conta, nome da conta, banco: histórico que ele substitui, '-' = nenhum, de, ate: dias, n: quantos entraram, manter: o saldo de hoje ficou igual, nova: a conta nasceu com ele, tot: { mês: [entrou, saiu] } como está no arquivo }
   const usedEx = new Set();
   out.extratos = (Array.isArray(d.extratos) ? d.extratos : []).filter((x) => x && str(x.id) && isISO(x.de) && isISO(x.ate) && x.de <= x.ate && !usedEx.has(str(x.id)) && usedEx.add(str(x.id)))
-    .map((x) => ({ id: str(x.id), em: str(x.em), conta: str(x.conta), nome: str(x.nome).slice(0, 40), banco: str(x.banco), de: x.de, ate: x.ate, n: num(x.n), manter: !!x.manter, ...(x.nova ? { nova: true } : {}) }));
+    .map((x) => ({ id: str(x.id), em: str(x.em), conta: str(x.conta), nome: str(x.nome).slice(0, 40), banco: str(x.banco), de: x.de, ate: x.ate, n: num(x.n), manter: !!x.manter, ...(x.nova ? { nova: true } : {}), ...(ehObj(x.tot) ? { tot: Object.fromEntries(Object.entries(x.tot).filter(([k, v]) => isKey(k) && Array.isArray(v)).map(([k, v]) => [k, [round2(num(v[0])), round2(num(v[1]))]])) } : {}) }));
   // Cópias feitas antes de trazer extrato ou de apagar em bloco: { id: documento, em: quando, motivo, aqui: só neste aparelho }
   const usedCp = new Set();
   out.copias = (Array.isArray(d.copias) ? d.copias : []).filter((x) => x && /^copia_\d$/.test(str(x.id)) && str(x.em) && !usedCp.has(x.id) && usedCp.add(x.id)).map((x) => ({ id: x.id, em: str(x.em), motivo: str(x.motivo).slice(0, 80), ...(x.aqui ? { aqui: true } : {}) }));
@@ -2077,6 +2078,8 @@ function refreshOpenModals() {
   if (isOpen('catver')) refreshCatVer();
   if (isOpen('arrumar')) refreshArrumar();
   if (isOpen('quemver')) refreshQuem();
+  if (isOpen('origem')) refreshOrigem();
+  if (isOpen('conferir')) $('[data-conferir]').innerHTML = conferirHTML();
   if (isOpen('limite')) { const el = $('[data-limite]'), c = el && ehCartao(el.dataset.limite); if (c && c.limite) el.innerHTML = limiteCorpoHTML(c); else closeModal('limite'); }
   if (isOpen('cofre')) { const el = $('[data-cofre]'), c = el && contaById(el.dataset.cofre); if (c) { el.innerHTML = cofreCorpoHTML(c); $('#m-cofre .modal-foot').innerHTML = cofrePeHTML(c); } else closeModal('cofre'); }
   if (isOpen('contaver')) { const el = $('[data-contaver]'), c = el && contaById(el.dataset.contaver); if (c) el.innerHTML = contaCorpoHTML(c); else closeModal('contaver'); }
@@ -4290,6 +4293,7 @@ if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListen
 <script src="graficos.js"></script>
 <script src="destinatarios.js"></script>
 <script src="extrato.js"></script>
+<script src="origem.js"></script>
 <script src="manutencao.js"></script>
 <script src="rotina.js"></script>
 <script src="hoje.js"></script>

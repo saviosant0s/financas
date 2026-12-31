@@ -1,7 +1,7 @@
 /* =====================================================================
    DESTINATÁRIOS — para quem foi e de quem veio cada Pix.
 
-   data.pessoas: { id, nome: apelido, nomes: como o banco escreve [{ id, nome }], cat: categoria padrão, eu: é a própria pessoa }
+   data.pessoas: { id, nome: apelido, nomes: como o banco escreve [{ id, nome }], cat: categoria padrão, eu: é a própria pessoa, certo: ela confirmou isso }
    O lançamento, a entrada ou a transferência guarda quem (o id). O nome do extrato continua no lançamento.
    Ao trazer um extrato, o nome do Pix vira destinatário sozinho (extrato.js). Juntar, separar e a categoria padrão são escolhas da pessoa.
    Nada daqui apaga lançamento: apagar um destinatário só tira o vínculo.
@@ -16,28 +16,37 @@ function digital(s) {
   a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }
-const RE_OPERACAO = /^(?:transf\w*|pix|ted|doc|tev|compra|pagamento|pagto|pgto|pag|debito|credito|deposito|recebimento|boleto|qr|code|codigo|qrcode|envio|enviad[oa]s?|recebid[oa]s?|efetuad[oa]|realizad[oa]|agendad[oa]|nupay|pelo|pela|por|via|de|do|da|com|no|na|em|para|o|a|interna|des|rem)$/;
-const RE_SOBRA = /•|\*{2,}|x{3,}|agencia|\bconta\b|\(\d{3,4}\)|^[\d./-]{6,}$|^(?:nu pagamentos|bco|banco)\b|^(?:ip|sa|s\.a\.?)$/;
+const RE_OPERACAO = /^(?:transf\w*|pix|ted|doc|tev|compra|pagamento|pagto|pgto|pag|debito|credito|deposito|recebimento|boleto|qr|code|codigo|qrcode|envio|enviad[oa]s?|recebid[oa]s?|efetuad[oa]|realizad[oa]|agendad[oa]|nupay|reembolso|devolucao|pelo|pela|por|via|de|do|da|com|no|na|em|para|o|a|interna|des|rem)$/;
+const RE_SOBRA = /•|\*{2,}|x{3,}|agencia|\bconta\b|\(\d{3,4}\)|^[\d./-]{6,}$|^(?:nu pagamentos|bco|banco|caixa economica)\b|^(?:coop\w*|ccpi|sicredi|sicoob)\b.*\b(?:cred\w*|poup\w*)|^(?:ip|sa|s\.a\.?)$/;
 const RE_PREFIXO = /^(?:transf\w*\.? pix(?: (?:des|rem)\w*)?|transfer[eê]ncia (?:pix )?(?:enviada|recebida|realizada)(?: (?:pelo|por|via) pix| pix)?|pagamento com (?:c[oó]digo )?qr(?: code)?(?: pix)?|pagamento (?:de|com|via) (?:boleto|pix)(?: efetuado)?|pix (?:enviado|recebido|transf\w*|qr ?code?)|compra (?:no|com|de) (?:cart[aã]o )?(?:de )?(?:d[eé]bito|cr[eé]dito)(?: via nupay)?|pix|ted|doc)(?:\s+(?:para|pra|pro|de|p\/))?\s+(?=\S)/i;
 /** O pedaço só diz que tipo de movimento é, sem nome nenhum. */
 const soOperacao = (x) => { const w = idNome(x).split(' '); return w.some((y) => RE_OPERACAO.test(y)) && w.every((y) => RE_OPERACAO.test(y) || !/[a-z]{2}/.test(y)); };
+/** O extrato em pedaços, e onde acaba o que interessa: depois do nome vêm o documento, o banco e a conta da outra pessoa. */
+function pedacos(desc) {
+  const s = str(desc).replace(/["“”]/g, '').replace(/\s+/g, ' ').trim(), l = s.split(/\s+[-–—|]\s+|:\s+/).map((x) => x.trim()).filter(Boolean);
+  let i = 0;
+  while (i < l.length - 1 && soOperacao(l[i])) i++;
+  const fim = l.findIndex((x, j) => j > i && (RE_SOBRA.test(norm(x)) || soOperacao(x)));
+  return { s, l, i, fim: fim < 0 ? l.length : fim };
+}
+/** O texto sem os dados do banco da outra pessoa: "Cooperativa de poupança" no fim da linha não faz de um Pix uma aplicação. */
+const semOBanco = (desc) => { const p = pedacos(desc); return p.l.length > 1 && (p.i || RE_PREFIXO.test(p.l[0])) ? p.l.slice(0, p.fim).join(' - ') : p.s; };
 /**
  * "Transferência enviada pelo Pix - FULANO DE TAL - •••.123.456-•• - BANCO (0001) Agência: 1 Conta: 2" vira "FULANO DE TAL".
  * O que não tem nome nenhum ("Pagamento de fatura") volta inteiro.
  */
 function nomeCurto(desc) {
-  const s = str(desc).replace(/["“”]/g, '').replace(/\s+/g, ' ').trim(), l = s.split(/\s+[-–—|]\s+|:\s+/).map((x) => x.trim()).filter(Boolean);
-  let i = 0, n = s;
-  while (i < l.length - 1 && soOperacao(l[i])) i++;
-  if (l.length > 1 && (i || RE_PREFIXO.test(l[0]))) { const fim = l.findIndex((x, j) => j > i && (RE_SOBRA.test(norm(x)) || soOperacao(x))); n = l.slice(i, fim < 0 ? l.length : fim).join(' - '); }
+  const { s, l, i, fim } = pedacos(desc);
+  let n = s;
+  if (l.length > 1 && (i || RE_PREFIXO.test(l[0]))) n = l.slice(i, fim).join(' - ');
   n = n.replace(/^cp ?:?\s*\d+\s*-\s*/i, '').replace(/^\d{2}\/\d{2}(?:\/\d{2,4})?(?:\s+\d{2}:\d{2}(?::\d{2})?)?\s+/, '').replace(RE_PREFIXO, '')
-    .replace(/\s*\d{2}\/\d{2}$/, '').replace(/\s*(?:•{2,}|\*{3,}).*$/, '').replace(/^[\d./-]{6,}\s+(?=\S)/, '').trim();
+    .replace(/\s*\d{2}\/\d{2}$/, '').replace(/\s*(?:•{2,}|\*{3,}).*$/, '').replace(/^[\d./-]{6,}\s+(?=\S)/, '').replace(/^\d{4}\s+[\d.-]{4,}\s+(?=\p{L})/u, '').trim();
   return (n.match(/\p{L}/gu) || []).length >= 2 && !soOperacao(n) ? n.slice(0, 80) : s.slice(0, 80);
 }
 /** De quem é este Pix (ou TED), como o banco escreveu. Vazio quando não é um, ou quando não diz o nome. */
 function quemDoPix(desc) {
-  const n = norm(desc);
-  if (!/\bpix\b|\btransf\w*\.? (?:enviada|recebida|realizada)|\bted\b|\btransfe\b/.test(n) || RE_APLICA.test(n)) return '';
+  const n = norm(semOBanco(desc));
+  if (!/\bpix\b|\btransf\w*\.? (?:enviada|recebida|realizada)|\bted\b|\btransfe\b/.test(n) || RE_APLICA.test(n) || RE_TESOURO.test(n)) return '';
   const nome = nomeCurto(desc), i = idNome(nome);
   return i.length > 1 && i !== idNome(desc) ? nome : '';
 }
@@ -60,7 +69,7 @@ function lerPessoas(l, d) {
     if (!nome) return;
     const o = ja || { id, nome, nomes: [], cat: str(p.cat).slice(0, 60) };
     if (ja) { if (ja.id !== id) troca.set(id, ja.id); ja.cat = ja.cat || str(p.cat).slice(0, 60); } else out.push(o);
-    if (p.eu) o.eu = true;
+    if (p.eu) { o.eu = true; if (p.certo) o.certo = true; }
     if (str(p.lote) && !ja) o.lote = str(p.lote);
     nomes.forEach((x) => { if (!dono.has(x.id)) { dono.set(x.id, o); o.nomes.push(x); } });
   });
@@ -154,8 +163,10 @@ function quemHTML(p) {
   const seg = (n, t) => `<button type="button" data-act="quem-meses" data-n="${n}" aria-pressed="${quemVer.per === n}">${t}</button>`;
   const at = (x) => (x.tipo === 'g' ? `data-act="edit-tx" data-k="${x.k}" data-cat="${x.c.id}" data-tx="${x.t.id}"` : x.tipo === 't' ? `data-act="tf-edit" data-id="${x.t.id}"` : `data-act="quem-entrada" data-k="${x.k}"`);
   const outras = todos.filter((x) => x.tipo === 'g' && p.cat && norm(x.cat) !== norm(p.cat) && !x.t.compra), soltos = pixSoltos(p);
+  const virar = doMesmoNome(p.id).filter((x) => (x.tipo === 't') !== !!p.eu).length;
   return `<div class="duo tres" style="margin-top:0"><div><span>Enviado</span><b>${money(T.foi)}</b></div><div><span>Recebido</span><b>${money(T.veio)}</b></div><div><span>Pix</span><b>${T.n}</b></div></div>
-    <div class="field quem-cat"><label for="quemCat">Pix novo entra em</label><select class="input" id="quemCat" data-change="quem-cat">${destinosHTML([], p.eu ? '' : p.cat, 'Sem categoria fixa', true)}<option value="__eu" ${p.eu ? 'selected' : ''}>Transferência entre contas minhas</option></select></div>
+    <div class="field quem-cat"><label for="quemCat">Pix novo entra em</label><select class="input" id="quemCat" data-change="quem-cat">${destinosHTML([], p.eu ? '' : p.cat, 'Sem categoria fixa', true)}<option value="__eu" ${p.eu ? 'selected' : ''}>É conta minha, não soma</option></select></div>
+    ${virar ? `<button type="button" class="link-btn" data-act="quem-virar">${p.eu ? `Tirar da soma também ${virar === 1 ? 'o que já está anotado' : `os ${virar} já anotados`}` : `Somar também ${virar === 1 ? 'o que está fora' : `os ${virar} que estão fora`}`}</button>` : ''}
     ${outras.length ? `<button type="button" class="link-btn" data-act="quem-levar">${outras.length === 1 ? `Passar para ${esc(p.cat)} também o que já está anotado` : `Passar para ${esc(p.cat)} também os ${outras.length} já anotados`}</button>` : ''}
     ${soltos.length ? `<button type="button" class="link-btn" data-act="quem-soltos">${soltos.length === 1 ? 'Um lançamento antigo tem este nome. Vincular' : `${soltos.length} lançamentos antigos têm este nome. Vincular`}</button>` : ''}
     ${T.n ? `<div class="toolbar"><div class="seg" role="group" aria-label="Período">${seg(12, '12 meses')}${seg(0, 'Tudo')}</div></div>
@@ -240,6 +251,7 @@ Object.assign(ACTIONS, {
   'quem-antigos': () => { const l = pixSoltos(); mudarQuem(() => vincular(l), l.length === 1 ? '1 Pix vinculado' : `${l.length} Pix vinculados`); },
   'quem-soltos': () => { const p = pessoaById(quemVer.id), l = pixSoltos(p); mudarQuem(() => l.forEach(({ t }) => { t.quem = p.id; }), l.length === 1 ? '1 lançamento vinculado' : `${l.length} lançamentos vinculados`); },
   'quem-levar': () => { const p = pessoaById(quemVer.id), l = comQuem().filter((x) => x.tipo === 'g' && x.t.quem === p.id && norm(x.cat) !== norm(p.cat) && !x.t.compra); mudarQuem(() => moverTxs(l, p.cat, false), l.length === 1 ? `1 lançamento em ${p.cat}` : `${l.length} lançamentos em ${p.cat}`); },
+  'quem-virar': () => { const p = pessoaById(quemVer.id); mudarQuem(() => (p.eu ? tirarNome(p.id) : contarNome(p.id)), p.eu ? 'Fora da soma' : 'Agora soma'); },
   'quem-separar': (el) => { const p = pessoaById(quemVer.id); mudarQuem(() => separarNome(p, el.dataset.nome), (n) => `${n ? n.nome : 'O nome'} voltou a ser um destinatário`); },
   'quem-apagar': async () => {
     const p = pessoaById(quemVer.id), n = comQuem().filter((x) => x.t.quem === p.id).length;
@@ -266,7 +278,7 @@ Object.assign(CHANGES, {
     $('[data-junta-efeito]').innerHTML = outro ? `<div class="field"><span class="label">Que nome fica</span><input type="hidden" name="fica" value="${esc(um.id)}"><div class="seg block dois" data-seg="fica" role="group" aria-label="Que nome fica">${op(um, true)}${op(outro, false)}</div></div>` : '';
   },
   'quem-cat': (el) => {
-    const p = pessoaById(quemVer.id), por = (cat) => mudarQuem(() => { p.cat = cat === '__eu' ? '' : cat; if (cat === '__eu') p.eu = true; else delete p.eu; }, cat === '__eu' ? 'Os próximos entram como transferência' : cat ? `Os próximos entram em ${cat}` : 'Sem categoria fixa');
+    const p = pessoaById(quemVer.id), por = (cat) => mudarQuem(() => { p.cat = cat === '__eu' ? '' : cat; if (cat === '__eu') { p.eu = true; p.certo = true; } else { delete p.eu; delete p.certo; } }, cat === '__eu' ? 'Os próximos ficam fora da soma' : cat ? `Os próximos entram em ${cat}` : 'Sem categoria fixa');
     if (el.value === '__nova') { refreshQuem(); openCatEdit('', por); return; }
     por(el.value);
   },

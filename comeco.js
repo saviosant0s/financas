@@ -228,6 +228,7 @@ const COMO = [
   ['Ver para onde foi o dinheiro', 'raiox', 'raiox', { sel: '.abre, .empty', t: 'Para onde foi', p: 'Do maior para o menor. Toque em um nome para ver cada compra.' }],
   ['Segurar no mês que vem', 'shield', 'raiox', { sel: '.chamada, .empty', t: 'Onde segurar', p: 'Escolha quanto cortar em cada coisa e veja se fecha no verde.' }],
   ['Trazer o extrato do banco', 'upload', 'tx', { sel: '[data-act="open-import"]', t: 'Extrato do banco', p: 'Escolha o arquivo CSV do banco. Antes de entrar, você vê quantos são novos e como fica o saldo.' }],
+  ['Conferir o gráfico com o banco', 'chart', 'graficos', { sel: '[data-act="og-abrir"], #content .gr-nada', t: 'De onde vem', p: 'Toque em um mês e em De onde vem. Aparece cada valor somado e cada um que ficou fora, com o motivo.' }],
   ['Saber quanto mandei para alguém', 'pessoa', 'destinatarios', { sel: '.quem-lista, .empty', t: 'Destinatários', p: 'Toque em um nome para ver o total e cada Pix, dar um apelido ou juntar com outro.' }],
   ['Arrumar as categorias', 'tag', 'categorias', { sel: '#content .linha, .empty', t: 'Categorias', p: 'Toque em uma para mudar o nome, juntar com outra ou excluir. Você escolhe para onde vai cada gasto.' }],
   ['Ver a fatura do cartão', 'cartao', 'cartoes', { sel: '.cartao, .empty', t: 'Seus cartões', p: 'Diga o dia que fecha e o que vence. Cada compra cai na fatura certa.' }],

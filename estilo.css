@@ -1078,3 +1078,14 @@ i.antes, i.resto { --cor: var(--o); }
 [data-quem-lista] > .duo:first-child { margin-top: 10px; }
 @media (max-width: 380px) { .ex-para .input { padding-left: 12px; padding-right: 32px; } }
 .settings-actions + .section-label { margin-top: 18px; }
+
+/* ─── De onde vem ──────────────────────────────────────────────────── */
+.gr-ler .gr-fora { font-size: 15px; color: var(--text-3); }
+.og-abre { margin-top: 14px; }
+[data-origem] .linha .nome { white-space: normal; overflow-wrap: anywhere; }
+.og-falta { margin: 14px 0 0; line-height: 1.4; }
+.confere { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.confere:last-child { border-bottom: 0; }
+.confere .nome { flex: 1 1 200px; min-width: 0; font-size: 17px; line-height: 1.25; overflow-wrap: anywhere; }
+.confere .nome small { display: block; font-size: 14px; color: var(--text-3); }
+.confere-op { display: flex; gap: 8px; }
