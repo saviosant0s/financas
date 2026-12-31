@@ -28,7 +28,7 @@ module.exports = handler(['GET', 'POST'], async (req, res) => {
   if (!m) throw new HttpError(401, 'Mande o token no cabeçalho: Authorization: Bearer cst_…');
   const { u, i: id, r } = abrirToken(m[1]), s = await sessaoDe(r, id);
   if (s.uid !== u) throw new HttpError(401, 'Token inválido.');
-  const { rota: caminho = '', ...q } = req.query || {}, metodo = req.method, rota = String(caminho).split('/').filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch (e) { return x; } });
+  const { rota: caminho = '', ...q } = req.query || {}, metodo = req.method, rota = [].concat(caminho).join('/').split('/').filter(Boolean).map((x) => { try { return decodeURIComponent(x); } catch (e) { return x; } });
   let corpo = {};
   if (metodo === 'POST') {
     try { corpo = typeof req.body === 'string' ? JSON.parse(req.body) : req.body; } catch (e) { throw new HttpError(400, 'O corpo do pedido não é um JSON válido.'); }

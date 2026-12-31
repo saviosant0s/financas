@@ -25,9 +25,10 @@ function lerMes(v, padrao = currentKey(), nome = 'mes') {
   return String(v);
 }
 const lerTexto = (v, max = 80) => (v == null ? '' : str(String(v)).slice(0, max));
-/** Acha pelo id ou pelo nome. */
+/** Acha pelo id ou pelo nome. No endereço, o "+" de "Tesouro IPCA+ 2032" pode chegar como espaço: por último, só letras e números. */
 function achar(ref, lista, oque) {
-  const r = lerTexto(ref, 80), l = lista.find((c) => c.id === r) ? [lista.find((c) => c.id === r)] : lista.filter((c) => norm(c.nome) === norm(r));
+  const r = lerTexto(ref, 80), so = (s) => norm(s).replace(/[^a-z0-9]/g, '');
+  const l = [(c) => c.id === r, (c) => norm(c.nome) === norm(r), (c) => so(r) && so(c.nome) === so(r)].map((f) => lista.filter(f)).find((x) => x.length) || [];
   if (!r || !l.length) recusar(404, `Não achei ${oque} "${r}".`);
   if (l.length > 1) recusar(409, `Há mais de um "${r}". Use o id.`);
   return l[0];
