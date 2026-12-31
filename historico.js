@@ -159,6 +159,8 @@ function bancosDoAno(ano) {
     b.meses.sort((x, y) => x.k.localeCompare(y.k));
     const fonte = b.meses.some((x) => x.entrou != null || x.saiu != null) || !b.ano ? b.meses : [b.ano], com = b.meses.filter((x) => x.saldo != null);
     b.entrou = round2(sum(fonte, (x) => x.entrou || 0)); b.saiu = round2(sum(fonte, (x) => x.saiu || 0));
+    // Diferença só quando todo mês tem os dois valores: com um faltando, o número engana
+    b.dif = fonte.length && fonte.every((x) => x.entrou != null && x.saiu != null) ? round2(b.entrou - b.saiu) : null;
     b.ultimo = com[com.length - 1] || (b.ano && b.ano.saldo != null ? b.ano : null);
     return b;
   }).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
@@ -190,7 +192,7 @@ function tabelaHistHTML(b, act, avisos = {}) {
 }
 function bancoHistHTML(b) {
   const n = b.meses.length, quais = !n ? '' : n === 1 ? monthName(b.meses[0].k).toLowerCase() : `${monthShortName(b.meses[0].k).toLowerCase()} a ${monthShortName(b.meses[n - 1].k).toLowerCase()}`;
-  const lado = b.ultimo ? `<b class="${b.ultimo.saldo < 0 ? 'neg' : ''}">${money(b.ultimo.saldo)}</b><small>${b.ultimo.k.length === 4 ? 'saldo' : `saldo em ${monthShortName(b.ultimo.k).toLowerCase()}`}</small>` : n || (b.ano && b.ano.saiu != null) ? `<b>${money(b.cartao ? b.saiu : round2(b.entrou - b.saiu))}</b><small>${b.cartao ? 'em faturas' : 'diferença'}</small>` : '';
+  const lado = b.ultimo ? `<b class="${b.ultimo.saldo < 0 ? 'neg' : ''}">${money(b.ultimo.saldo)}</b><small>${b.ultimo.k.length === 4 ? 'saldo' : `saldo em ${monthShortName(b.ultimo.k).toLowerCase()}`}</small>` : b.cartao ? `<b>${money(b.saiu)}</b><small>em faturas</small>` : b.dif != null ? `<b>${money(b.dif)}</b><small>diferença</small>` : '';
   const aberto = ui.histAberto && ui.histAberto.has(b.id);
   return `<details class="mais hist" data-hist="${esc(b.id)}" ${aberto ? 'open' : ''}><summary>${logoImg(b.banco, 'linha-logo') || `<span class="banco linha-logo sem">${esc(b.nome[0] || '')}</span>`}<span class="nome">${esc(b.nome)}${quais ? `<small>${quais}</small>` : ''}</span><span class="val">${lado}</span>${icon('chev-d')}</summary>
     ${b.ano && b.ano.obs ? `<button class="hist-obs" data-act="hist-editar" data-id="${esc(b.ano.id)}">${esc(b.ano.obs)}</button>` : ''}${tabelaHistHTML(b, 'hist-editar')}
