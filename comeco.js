@@ -162,7 +162,7 @@ const PASSEIO = [
   { sel: '[data-tour="recebi"]', t: 'Entrou dinheiro?', p: 'Salário, freela, Pix: é aqui.' },
   { sel: '[data-tour="fatura"]', t: 'A fatura do cartão', p: 'Escolha o PDF, veja para onde foi o dinheiro e onde segurar no mês que vem.' },
   { sel: '[data-tour="agenda"]', t: 'Seu dia', p: () => (temModulo('rotina') ? 'Contas a pagar, tarefas e hábitos. Toque em outro dia para planejar.' : 'As contas a pagar e o que você gastou em cada dia.') },
-  { sel: '[data-tour="menu"]', t: 'O resto fica aqui', p: () => (temModulo('rotina') ? 'Cartões, contas de todo mês, mês que vem, limites, cofrinhos, tarefas e hábitos.' : 'Cartões, contas de todo mês, mês que vem, limites e cofrinhos.') }
+  { sel: '[data-tour="menu"]', t: 'O resto fica aqui', p: () => (temModulo('rotina') ? 'Em Dinheiro: contas, cartões, investimentos e o mês que vem. Em Guardado, os cofrinhos. Em Rotina, tarefas e hábitos.' : 'Em Dinheiro: contas, cartões, investimentos e o mês que vem. Em Guardado, os cofrinhos.') }
 ];
 let guia = null;
 const visivel = (sel) => $$(sel).find((x) => x.getClientRects().length);

@@ -130,15 +130,32 @@ const faturasAPagar = () => cartoes().flatMap((c) => [...faturasDo(c).values()].
 /** Quanto do limite está preso: o que já foi comprado e não foi pago, com as parcelas que faltam. Assinatura que ainda vai vir não conta. */
 function limiteUsado(c, fats = faturasDo(c)) {
   if (c.saldoBanco != null) return c.saldoBanco;
-  let v = 0;
-  fats.forEach((f) => { if (f.estado !== 'antiga' && f.estado !== 'paga') v += Math.max(f.total - sum(f.itens.filter((i) => i.previsto && i.rec), (i) => i.val) - f.pago, 0); });
-  return round2(v);
+  return round2(sum([...fats.values()], presoNaFatura));
 }
+/** Quanto desta fatura prende o limite. */
+const presoNaFatura = (f) => (f.estado === 'antiga' || f.estado === 'paga' ? 0 : Math.max(round2(f.total - sum(f.itens.filter((i) => i.previsto && i.rec), (i) => i.val) - f.pago), 0));
 /** Primeira fatura que o app cobra: a que ainda não venceu quando a pessoa informou os dias. */
 function primeiraFatura(c) {
   const h = todayISO();
   for (let K = shiftKey(faturaDe(c, h), -2); ; K = shiftKey(K, 1)) if (venceEm(c, K) >= h) return K;
 }
+
+/* ─── Fecha e vence em breve ───────────────────────────────────────── */
+const AVISA_VENCE = 5, AVISA_FECHA = 3;
+const diasAte = (d) => Math.round((Date.parse(`${d}T12:00:00Z`) - Date.parse(`${todayISO()}T12:00:00Z`)) / 864e5);
+const emDias = (d) => { const n = diasAte(d); return n < 0 ? `no dia ${+d.slice(8)}` : n === 0 ? 'hoje' : n === 1 ? 'amanhã' : `em ${n} dias`; };
+/** Faturas que vencem ou fecham nos próximos dias, a mais urgente primeiro: { c, f, tipo, dia }. */
+function avisosDeCartao(l = cartoes()) {
+  const h = todayISO(), out = [];
+  l.filter(temDatas).forEach((c) => {
+    const fats = faturasDo(c), a = fats.get(faturaDe(c, h));
+    fats.forEach((f) => { if (f.estado === 'atrasada' && f.vence >= somaDias(h, -45)) out.push({ c, f, tipo: 'venceu', dia: f.vence }); else if (f.estado === 'fechada' && diasAte(f.vence) <= AVISA_VENCE) out.push({ c, f, tipo: 'vence', dia: f.vence }); });
+    if (a && a.total > 0 && diasAte(a.fecha) <= AVISA_FECHA) out.push({ c, f: a, tipo: 'fecha', dia: a.fecha });
+  });
+  return out.sort((x, y) => x.dia.localeCompare(y.dia));
+}
+/** Na tela Hoje: no máximo dois. */
+const avisosDeCartaoHTML = () => avisosDeCartao().slice(0, 2).map(({ c, f, tipo, dia }) => `<button class="aviso c2" data-act="${tipo === 'fecha' ? 'fat-ver' : 'fat-pagar'}" data-id="${esc(c.id)}" data-f="${f.K}"><span>${esc(c.nome)} ${tipo} ${emDias(dia)}: ${money(f.falta)}</span>${tipo === 'fecha' ? icon('chev-r', 'i-sm') : '<b>Pagar</b>'}</button>`).join('');
 
 /* ─── A tela Cartões ───────────────────────────────────────────────── */
 const ESTADO_FAT = { aberta: 'aberta', fechada: 'fechada', atrasada: 'atrasada', paga: 'paga', antiga: 'já passou', futura: '' };
@@ -149,14 +166,15 @@ function viewCartoes() {
   const fats = faturasDo(c), aberta = faturaDe(c, todayISO()), f = fats.get(aberta);
   const chips = l.length > 1 ? `<div class="chips" role="group" aria-label="Escolher o cartão" style="margin-bottom:12px">${l.map((x) => `<button class="chip" data-act="cartao-ver" data-id="${esc(x.id)}" aria-pressed="${x === c}">${logoDe(x, 'mini')}${esc(x.nome)}</button>`).join('')}</div>` : '';
   const devendo = [...fats.values()].filter((x) => x.estado === 'fechada' || x.estado === 'atrasada').sort((a, b) => a.K.localeCompare(b.K));
-  const pagar = devendo.map((x) => `<button class="aviso c2" data-act="fat-pagar" data-id="${esc(c.id)}" data-f="${x.K}"><span>Fatura de ${mesFalado(x.K)}: ${money(x.falta)}, ${x.estado === 'atrasada' ? 'venceu' : 'vence'} dia ${+x.vence.slice(8)}</span><b>Pagar</b></button>`).join('');
+  const pagar = devendo.map((x) => `<button class="aviso c2" data-act="fat-pagar" data-id="${esc(c.id)}" data-f="${x.K}"><span>Fatura de ${mesFalado(x.K)}: ${money(x.falta)}, ${x.estado === 'atrasada' ? `venceu no dia ${+x.vence.slice(8)}` : diasAte(x.vence) <= AVISA_VENCE ? `vence ${emDias(x.vence)}` : `vence dia ${+x.vence.slice(8)}`}</span><b>Pagar</b></button>`).join('');
+  const fecha = temDatas(c) && diasAte(f.fecha) <= AVISA_FECHA ? `<div class="aviso"><span>Fecha ${emDias(f.fecha)}. Compra a partir do dia ${+f.fecha.slice(8)} vai para a fatura de ${mesFalado(shiftKey(f.K, 1))}</span></div>` : '';
   // As próximas: até a última parcela, e pelo menos três
   const ult = [...fats.values()].filter((x) => x.parcelas).map((x) => x.K).sort().pop() || '', prox = [];
   for (let K = shiftKey(aberta, 1); prox.length < 3 || K <= ult; K = shiftKey(K, 1)) prox.push(fats.get(K) || faturaVazia(c, K));
   const max = Math.max(...prox.map((x) => x.total), f.total, 1), N = 4, mostra = ui.fatTudo ? prox : prox.slice(0, N);
   const linha = (x) => `<button class="lugar" data-act="fat-ver" data-id="${esc(c.id)}" data-f="${x.K}"><span class="nome">${mesFalado(x.K).replace(/^./, (a) => a.toUpperCase())}</span><span class="val"><b>${money(x.total)}</b></span><span class="bar"><span class="bar-fill" style="width:${((Math.max(x.total, 0) / max) * 100).toFixed(1)}%"></span></span></button>`;
   const compras = comprasDoCartao(c.id);
-  return `${chips}${cartaoHTML(c, f, fats)}${pagar}
+  return `${chips}${cartaoHTML(c, f, fats)}${pagar}${fecha}
     <div class="acoes duas"><button data-act="compra-nova" data-id="${esc(c.id)}">${icon('menos')}Nova compra</button><button data-act="cartao-novo">${icon('plus')}Novo cartão</button></div>
     <section><div class="section-head"><h2 class="section-title">Próximas faturas</h2></div>${mostra.map(linha).join('')}${prox.length > N ? `<button class="link-btn" data-act="fat-tudo">${ui.fatTudo ? 'Ver menos' : `Ver mais ${prox.length - N}`}</button>` : ''}</section>
     ${compras ? `<section><div class="section-head"><h2 class="section-title">Compras parceladas</h2></div>${compras}</section>` : ''}`;
@@ -172,7 +190,25 @@ function cartaoHTML(c, f, fats) {
   const usado = c.limite ? limiteUsado(c, fats) : 0, livre = round2(c.limite - usado);
   return `<section ${placaDoCartao(c)}><div class="cartao-cab">${logoDaPlaca(c)}<b>${esc(c.nome)}</b>${editar}</div>
     <button class="cartao-fat" data-act="fat-ver" data-id="${esc(c.id)}" data-f="${f.K}"><span class="lbl">Fatura de ${mesFalado(f.K)}${icon('chev-r', 'i-sm')}</span><span class="num">${money(f.total)}</span><span class="sub">Fecha ${fmtDateShort(f.fecha)}, vence ${fmtDateShort(f.vence)}</span></button>
-    ${c.limite ? `${paredeHTML(clamp(livre / c.limite, 0, 1))}<span class="cartao-pe"><span>${livre < 0 ? 'Passou do limite' : 'Limite livre'} <b>${money(Math.abs(livre))}</b></span><span>de ${money(c.limite)}</span></span>` : ''}</section>`;
+    ${c.limite ? `${paredeHTML(clamp(livre / c.limite, 0, 1))}<button class="cartao-pe" data-act="limite-ver" data-id="${esc(c.id)}"><span>${livre < 0 ? 'Passou do limite' : 'Limite livre'} <b>${money(Math.abs(livre))}</b></span><span>de ${money(c.limite)}${icon('chev-r', 'i-sm')}</span></button>` : ''}</section>`;
+}
+/** De onde sai o limite livre: o total menos o que cada fatura ainda prende. */
+function limiteCorpoHTML(c) {
+  const fats = [...faturasDo(c).values()].sort((a, b) => a.K.localeCompare(b.K)), usado = limiteUsado(c), livre = round2(c.limite - usado), l = [];
+  const linha = (n, sub, v, at) => `<${at ? 'button' : 'div'} class="linha" ${at || ''}><span class="nome">${n}${sub ? `<small>${sub}</small>` : ''}</span><span class="val">−${money(v)}</span></${at ? 'button' : 'div'}>`;
+  if (c.saldoBanco != null) l.push(linha('Usado', 'segundo o banco', usado));
+  else {
+    fats.filter((f) => f.estado !== 'futura' && presoNaFatura(f)).forEach((f) => l.push(linha(`Fatura de ${mesFalado(f.K)}`, ESTADO_FAT[f.estado], presoNaFatura(f), `data-act="fat-ver" data-id="${esc(c.id)}" data-f="${f.K}"`)));
+    const vem = fats.filter((f) => f.estado === 'futura' && presoNaFatura(f)), v = round2(sum(vem, presoNaFatura));
+    if (v) l.push(linha('Parcelas das próximas', vem.length > 1 ? `de ${mesFalado(vem[0].K)} até ${mesFalado(vem[vem.length - 1].K)}` : mesFalado(vem[0].K), v));
+  }
+  return `<div class="abre"><div class="lbl">${livre < 0 ? 'Passou do limite' : 'Limite livre'}</div><div class="num ${livre < 0 ? 'neg' : ''}">${money(Math.abs(livre))}</div></div>
+    <div class="linha"><span class="nome">Limite total</span><span class="val forte">${money(c.limite)}</span></div>${l.join('')}
+    ${c.saldoBanco == null && fats.some((f) => f.itens.some((i) => i.rec)) ? '<p class="hint" style="padding:12px 0">Assinatura só ocupa o limite quando é cobrada.</p>' : ''}`;
+}
+function openLimite(id) {
+  const c = ehCartao(id);
+  if (c && c.limite) openModal({ id: 'limite', title: 'Limite', sub: esc(c.nome), width: 460, body: `<div data-limite="${esc(id)}">${limiteCorpoHTML(c)}</div>` });
 }
 /** Compras parceladas que ainda não acabaram. As que vieram de fatura importada aparecem só para ver. */
 function comprasDoCartao(id) {
@@ -224,33 +260,42 @@ function saveAcertarFatura(f) {
   const c = ehCartao(f.dataset.id), K = f.dataset.k, v = parseMoney(f.val.value);
   if (!c) return;
   if (!(v >= 0)) return markInvalid(f.val, 'Informe o valor da fatura');
-  const fat = faturasDo(c).get(K) || faturaVazia(c, K), dif = round2(v - (fat.total - (fat.ajuste || 0))), snap = snapshot();
+  const snap = snapshot();
+  acertarFatura(c, K, v);
+  save(); closeModal('acertar'); renderAll(); refreshOpenModals();
+  undoToast(`Fatura de ${mesFalado(K)}: ${fmt(v)}`, snap);
+}
+/** Leva o total da fatura para o valor dado, guardando a diferença. */
+function acertarFatura(c, K, v) {
+  const fat = faturasDo(c).get(K) || faturaVazia(c, K), dif = round2(v - (fat.total - (fat.ajuste || 0)));
   c.ajustes = { ...(c.ajustes || {}), [K]: dif };
   if (!dif) delete c.ajustes[K];
   if (!Object.keys(c.ajustes).length) delete c.ajustes;
-  save(); closeModal('acertar'); renderAll(); refreshOpenModals();
-  undoToast(`Fatura de ${mesFalado(K)}: ${fmt(v)}`, snap);
 }
 /** Pagar a fatura: com ou sem conta cadastrada. Não vira gasto de novo, as compras já contaram. */
 function openPagarFatura(id, K, tfId) {
   const t = tfId ? data.transf.find((x) => x.id === tfId) : null, c = ehCartao(t ? t.para : id);
   if (!c) return;
-  const Kf = t ? faturaPaga(c, t) : K, f = faturasDo(c).get(Kf) || faturaVazia(c, Kf), contas = data.contas.filter((x) => x.tipo !== 'cartao');
+  const Kf = t ? faturaPaga(c, t) : K, f = faturasDo(c).get(Kf) || faturaVazia(c, Kf), opcoes = lugaresOptions(t ? t.de : c.debita || '', { none: 'Não informar', cartao: false });
   openModal({ id: 'pagarfat', title: t ? 'Pagamento da fatura' : 'Pagar fatura', sub: `${esc(c.nome)}, ${mesFalado(Kf)}`, width: 420, body: `<form data-form="fat-pagar" id="pagarForm" data-id="${esc(c.id)}" data-k="${Kf}" data-tf="${t ? t.id : ''}" autocomplete="off" novalidate>
       <div class="field"><label for="pfVal">Quanto</label><input class="input input-money" id="pfVal" name="val" inputmode="decimal" placeholder="R$ 0,00" value="${moneyInput(t ? t.val : f.falta)}" autofocus></div>
       <div class="field"><label for="pfDate">Dia</label><input class="input" type="date" id="pfDate" name="date" value="${t ? esc(t.date) : todayISO()}"></div>
-      ${contas.length ? `<div class="field"><label for="pfDe">Saiu de <span class="opt">(opcional)</span></label><select class="input" id="pfDe" name="de"><option value="">Não informar</option>${contas.map((x) => `<option value="${esc(x.id)}" ${t && t.de === x.id ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></div>` : ''}</form>`,
+      ${data.contas.some((x) => x.tipo !== 'cartao') ? `<div class="field"><label for="pfDe">Saiu de <span class="opt">(opcional)</span></label><select class="input" id="pfDe" name="de">${opcoes}</select></div>` : ''}</form>`,
     foot: `${t ? `<button type="button" class="btn btn-danger shrink" data-act="tf-del" data-id="${t.id}" aria-label="Excluir pagamento" title="Excluir">${icon('trash', 'i-sm')}</button>` : ''}<button type="submit" class="btn btn-primary" form="pagarForm">${t ? 'Salvar' : 'Paguei'}</button>` });
 }
 function savePagarFatura(f) {
   const c = ehCartao(f.dataset.id), val = parseMoney(f.val.value), K = f.dataset.k;
   if (!c) return;
   if (!(val > 0)) return markInvalid(f.val, 'Informe um valor maior que zero');
-  const snap = snapshot(), campos = { date: isISO(f.date.value) ? f.date.value : todayISO(), de: f.de ? f.de.value : '', para: c.id, val, desc: `Fatura de ${mesMin(K)}`, fat: K }, t = data.transf.find((x) => x.id === +f.dataset.tf);
-  if (t) Object.assign(t, campos); else data.transf.push({ id: newId(), ...campos });
+  const t = data.transf.find((x) => x.id === +f.dataset.tf), de = f.de ? f.de.value : '', nao = faltaDinheiro(de, val, t);
+  if (nao) return markInvalid(f.val, nao);
+  const snap = snapshot();
+  pagarFatura(c, K, { t, date: isISO(f.date.value) ? f.date.value : todayISO(), de, val });
   save(); closeModal('pagarfat'); renderAll(); refreshOpenModals();
   undoToast(t ? 'Pagamento atualizado' : `Fatura de ${mesFalado(K)}: ${fmt(val)} pagos`, snap);
 }
+
+const pagarFatura = (c, K, { t = null, date, de, val }) => Object.assign(gravarTransf(t, { date, de, para: c.id, val, desc: `Fatura de ${mesMin(K)}` }), { fat: K });
 
 /* ─── Cadastro do cartão ───────────────────────────────────────────── */
 function openCartaoForm(id) {
@@ -260,6 +305,7 @@ function openCartaoForm(id) {
       <div class="field"><label for="ca-nome">Nome</label><input class="input" id="ca-nome" name="nome" data-input="cartao-nome" maxlength="40" value="${esc(c ? c.nome : '')}" placeholder="Ex.: Nubank"></div>
       <div class="row-2 keep">${dia('fecha', 'Fecha no dia', c && c.fecha, 'Ex.: 28')}${dia('vence', 'Vence no dia', c && c.vence, 'Ex.: 5')}</div>
       <div class="field"><label for="ca-lim">Limite <span class="opt">(opcional)</span></label><div class="input-wrap"><span class="prefix">R$</span><input class="input" id="ca-lim" name="limite" inputmode="decimal" placeholder="0,00" value="${c && c.limite ? moneyInput(c.limite) : ''}"></div></div>
+      ${data.contas.filter((x) => x.tipo === 'conta').length > 1 || (c && c.debita) ? `<div class="field"><label for="ca-deb">Paga com qual conta? <span class="opt">(opcional)</span></label><select class="input" id="ca-deb" name="debita"><option value="">Não informar</option>${data.contas.filter((x) => x.tipo === 'conta').map((x) => `<option value="${esc(x.id)}" ${c && c.debita === x.id ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></div>` : ''}
       ${c && temDatas(c) ? '' : `<div class="field"><label for="ca-ja">Já tem na fatura aberta <span class="opt">(opcional)</span></label><div class="input-wrap"><span class="prefix">R$</span><input class="input" id="ca-ja" name="ja" inputmode="decimal" placeholder="0,00" value="${c && c.saldoIni ? moneyInput(c.saldoIni) : ''}"></div><span class="hint">Só o que ainda não está lançado aqui.</span></div>`}</form>`,
     foot: `${c ? `<button type="button" class="btn btn-danger shrink" data-act="conta-del" data-id="${esc(c.id)}" title="Excluir cartão" aria-label="Excluir cartão">${icon('trash', 'i-sm')}</button>` : ''}<button type="button" class="btn btn-ghost" data-close>Cancelar</button><button type="submit" class="btn btn-primary" form="cartaoForm">Salvar</button>` });
   pintarPlaca();
@@ -311,6 +357,7 @@ function saveCartaoForm(f) {
   if (banco) c.banco = banco; else delete c.banco;
   if (cor) c.cor = cor; else delete c.cor;
   if (limite) c.limite = limite; else delete c.limite;
+  if (f.debita) { if (f.debita.value) c.debita = f.debita.value; else delete c.debita; }
   if (!c.desde) c.desde = primeiraFatura(c);
   if (ja) c.ajustes = { ...(c.ajustes || {}), [faturaDe(c, todayISO())]: ja };
   data.compras.filter((x) => x.conta === c.id).forEach(acertarCompra);        // mudou o fechamento: as parcelas trocam de fatura junto
@@ -432,6 +479,7 @@ Object.assign(ACTIONS, {
   'banco-trocar': () => { $('#cartaoForm').dataset.escolhe = '1'; pintarPlaca(); },
   'cartao-cor': (el) => { $('#cartaoForm').dataset.cor = el.dataset.cor === (BANCOS[bancoDe({ nome: $('#ca-nome').value, banco: $('#cartaoForm').dataset.banco })] || {}).cor ? '' : el.dataset.cor; pintarPlaca(); },
   'cartao-ver': (el) => { ui.cartao = el.dataset.id; ui.fatTudo = false; renderView(); },
+  'limite-ver': (el) => openLimite(el.dataset.id),
   'fat-ver': (el) => openFatura(el.dataset.id, el.dataset.f),
   'fat-tudo': () => { ui.fatTudo = !ui.fatTudo; renderView(); },
   'fat-acertar': (el) => openAcertarFatura(el.dataset.id, el.dataset.f),

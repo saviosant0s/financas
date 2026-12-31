@@ -131,6 +131,7 @@ addEventListener('error', function (e) {
       <a class="nav-item" href="#raio-x" data-view="raiox" title="Onde gastei"><svg class="i"><use href="#i-raiox"/></svg><span>Onde gastei</span></a>
       <a class="nav-item" href="#orcamento" data-view="budget" title="Limites"><svg class="i"><use href="#i-wallet"/></svg><span>Limites</span></a>
       <a class="nav-item" href="#metas" data-view="goals" title="Guardado"><svg class="i"><use href="#i-coins"/></svg><span>Guardado</span></a>
+      <a class="nav-item" href="#investimentos" data-view="invest" title="Investimentos"><svg class="i"><use href="#i-trend-up"/></svg><span>Investimentos</span></a>
       <a class="nav-item" href="#contas" data-view="contas" title="Contas"><svg class="i"><use href="#i-bank"/></svg><span>Contas</span></a>
       <a class="nav-item" href="#relatorios" data-view="reports" title="O ano"><svg class="i"><use href="#i-chart"/></svg><span>O ano</span></a>
     </nav>
@@ -153,6 +154,7 @@ addEventListener('error', function (e) {
 
   <div class="main">
     <header class="topbar" id="topbar">
+      <button class="icon-btn voltar" id="voltarBtn" data-act="go-dinheiro" aria-label="Voltar para Dinheiro" hidden><svg class="i"><use href="#i-chev-l"/></svg></button>
       <div class="brand"><span class="brand-logo" data-logo></span></div>
       <h1 class="page-title" id="pageTitle">Hoje</h1>
       <div class="topbar-spacer"></div>
@@ -175,7 +177,7 @@ addEventListener('error', function (e) {
 
   <nav class="bottom-nav" aria-label="Navegação" data-tour="menu">
     <a class="bn-item" href="#hoje" data-view="home"><svg class="i"><use href="#i-home"/></svg>Hoje</a>
-    <a class="bn-item" href="#lancamentos" data-view="tx" data-grupo="dinheiro"><svg class="i"><use href="#i-list"/></svg>Dinheiro</a>
+    <a class="bn-item" href="#dinheiro" data-view="dinheiro" data-grupo="dinheiro"><svg class="i"><use href="#i-wallet"/></svg>Dinheiro</a>
     <div class="bn-fab-slot"><button class="fab" data-act="mais" data-tour="mais" aria-label="Lançar" aria-haspopup="menu"><svg class="i"><use href="#i-plus"/></svg></button></div>
     <a class="bn-item" href="#tarefas" data-view="tarefas" data-grupo="rotina" data-modulo="rotina"><svg class="i"><use href="#i-tijolos"/></svg>Rotina</a>
     <a class="bn-item" href="#raio-x" data-view="raiox" data-sem-modulo="rotina" hidden><svg class="i"><use href="#i-raiox"/></svg>Onde foi</a>
@@ -226,7 +228,7 @@ const TIPOS = {
   E: { label: 'Empréstimo', plural: 'Empréstimos', neutral: true },
   '': { label: 'Sem tipo', plural: 'Sem tipo' }
 };
-const CONTA_TIPOS = { conta: 'Conta', cartao: 'Cartão de crédito', invest: 'Investimento / caixinha' };
+const CONTA_TIPOS = { conta: 'Conta', cartao: 'Cartão de crédito', invest: 'Cofrinho ou investimento' };
 const INCOME_CATS = ['Salário', 'Freela', 'Reembolso', 'Rendimentos', 'Vendas', 'Presente', 'Outros'];
 const BANCO_DEFAULTS = ['Nubank', 'Inter', 'Itaú', 'Bradesco', 'Banco do Brasil', 'Caixa', 'C6', 'PicPay', 'Santander', 'Mercado Pago'];
 const GOAL_STATUS = { 'Nao comprado': 'Juntando', 'Parcelado': 'Parcelado', 'Comprado': 'Concluído' };
@@ -380,11 +382,24 @@ function hasAnyData(d) {
 const ehDia = (v) => num(v) >= 1 && num(v) <= 31;
 const isLegacy = (raw) => !raw || !raw.v || raw.v < 3;
 
+const round6 = (n) => Math.round((Number(n) || 0) * 1e6) / 1e6;
+/** Campos de cofrinho e investimento: dia do saldo inicial, meta, o título e os valores informados à mão. */
+function lerGuardado(c, o) {
+  if (isISO(c.iniEm)) o.iniEm = c.iniEm;
+  if (str(c.iniDesc)) o.iniDesc = str(c.iniDesc).slice(0, 80);
+  if (c.meta && num(c.meta.val) > 0) o.meta = { val: round2(num(c.meta.val)), prazo: isKey(c.meta.prazo) ? c.meta.prazo : '' };
+  if (!c.inv || typeof c.inv !== 'object') return;
+  const t = c.inv.tipo === 'tesouro' && str(c.inv.titulo) && isISO(c.inv.venc);
+  o.inv = t ? { tipo: 'tesouro', titulo: str(c.inv.titulo).slice(0, 60), venc: c.inv.venc } : { tipo: 'outro' };
+  if (t && num(c.inv.pu) > 0 && isISO(c.inv.puEm)) { o.inv.pu = round2(num(c.inv.pu)); o.inv.puEm = c.inv.puEm; if (isFinite(+c.inv.taxa)) o.inv.taxa = round2(+c.inv.taxa); }
+  const v = Object.entries(c.valores || {}).filter(([d, x]) => isISO(d) && x && isFinite(+x.v) && +x.v >= 0).sort(([a], [b]) => a.localeCompare(b)).slice(-400);
+  if (v.length) o.valores = Object.fromEntries(v.map(([d, x]) => [d, { v: round2(+x.v), n: num(x.n) }]));      // n: até que lançamento este valor já conta
+}
 /** Garante tipos, campos e ids únicos em qualquer dado carregado. */
 function normalizeData(d) {
   const out = emptyData();
   out.updatedAt = num(d.updatedAt);
-  out.incompleta = !!d.incompleta;
+  out.incompleta = d.incompleta || false;
   const r = d.rulePcts || {};
   const n = Math.round(num(r.N)), dd = Math.round(num(r.D)), p = Math.round(num(r.P));
   out.rulePcts = n + dd + p === 100 && n >= 0 && dd >= 0 && p >= 0 ? { N: n, D: dd, P: p } : { ...DEFAULT_RULE };
@@ -482,6 +497,8 @@ function normalizeData(d) {
       if (/^#[0-9a-f]{6}$/i.test(str(c.cor))) o.cor = str(c.cor).toLowerCase();
       const aj = Object.entries(c.ajustes || {}).filter(([k, v]) => isKey(k) && round2(num(v)));
       if (aj.length) o.ajustes = Object.fromEntries(aj.map(([k, v]) => [k, round2(num(v))]));
+      if (str(c.debita)) o.debita = str(c.debita);                                               // cartão: conta que paga a fatura
+      if (o.tipo === 'invest') { lerGuardado(c, o); Object.values(o.valores || {}).forEach((x) => see(x.n)); }
       return o;
     });
   // Transferências entre contas (não contam como gasto nem entrada): { id, date, de, para, val, desc }
@@ -492,8 +509,17 @@ function normalizeData(d) {
     if (ext.length) tf.ext = ext;   // ids da Pluggy (transferência criada pela importação)
     if (isKey(t.fat)) tf.fat = t.fat;
     if (t.cof) tf.cof = true;
+    if (t.aj) tf.aj = true;                                        // acerto de saldo ou rendimento: só um lado
+    ['qs', 'qe'].forEach((q) => { if (num(t[q]) > 0) tf[q] = round6(num(t[q])); });   // títulos do Tesouro que saíram de "de" e entraram em "para"
+    if (t.qa) tf.qa = true;                                        // quantidade calculada pelo preço do dia
     if (!tf.id || usedTf.has(tf.id)) fixIds.push(tf); else usedTf.add(tf.id);
     return tf;
+  });
+  // O que o cofrinho já tinha vira o primeiro movimento: ganha o dia do depósito mais antigo, ou o de hoje
+  out.contas.forEach((c) => {
+    if (c.tipo !== 'invest' || !c.saldoIni || c.iniEm) return;
+    const dias = out.transf.filter((t) => t.date && (t.de === c.id || t.para === c.id)).map((t) => t.date).sort();
+    c.iniEm = dias[0] || todayISO();
   });
   // Compras parceladas: { id, desc, total, n, conta, cat, tipo, data, primeira: dia da 1ª parcela, fat?: fatura da 1ª, fora: [parcelas que não contam] }
   const soUma = (l, ok) => { const ja = new Set(); return (Array.isArray(l) ? l : []).filter((x) => x && str(x.id) && ok(x) && !ja.has(str(x.id)) && !!ja.add(str(x.id))); };
@@ -598,17 +624,19 @@ function migrateLegacy(raw) {
   }));
   return normalizeData(d);
 }
+/** Versão dos campos: 3 = cofrinho com histórico, investimento e meta; 2 = só cartões e parcelas; sem número = antes disso. 1 e 2.5 = pode faltar algo que outro aparelho ainda tem. */
+const ESQ = 3;
 function serialize(d = data) {
   return {
     v: 3, updatedAt: d.updatedAt, db: d.db, objetivos: d.objetivos,
-    meta: { rendas: d.rendas, periodos: d.periodos, rulePcts: d.rulePcts, conexoes: d.conexoes, contas: d.contas, regras: d.regras, transf: d.transf, pendentes: d.pendentes, ignorados: d.ignorados, planejados: d.planejados, prefs: d.prefs, diario: d.diario, combinados: d.combinados, tarefas: d.tarefas, areas: d.areas, habitos: d.habitos, guia: d.guia, compras: d.compras, recorrentes: d.recorrentes, esq: d.incompleta ? 1 : 2 }
+    meta: { rendas: d.rendas, periodos: d.periodos, rulePcts: d.rulePcts, conexoes: d.conexoes, contas: d.contas, regras: d.regras, transf: d.transf, pendentes: d.pendentes, ignorados: d.ignorados, planejados: d.planejados, prefs: d.prefs, diario: d.diario, combinados: d.combinados, tarefas: d.tarefas, areas: d.areas, habitos: d.habitos, guia: d.guia, compras: d.compras, recorrentes: d.recorrentes, esq: d.incompleta || ESQ }
   };
 }
 function deserialize(raw) {
   if (!raw) return null;
   if (isLegacy(raw)) return migrateLegacy(raw);
   const meta = raw.meta || {};
-  return normalizeData({ updatedAt: raw.updatedAt, db: raw.db, objetivos: raw.objetivos, rendas: meta.rendas, periodos: meta.periodos, rulePcts: meta.rulePcts, conexoes: meta.conexoes, contas: meta.contas, regras: meta.regras, transf: meta.transf, pendentes: meta.pendentes, ignorados: meta.ignorados, planejados: meta.planejados, prefs: meta.prefs, diario: meta.diario, combinados: meta.combinados, tarefas: meta.tarefas, areas: meta.areas, habitos: meta.habitos, guia: meta.guia, compras: meta.compras, recorrentes: meta.recorrentes, incompleta: num(meta.esq) === 1 });
+  return normalizeData({ updatedAt: raw.updatedAt, db: raw.db, objetivos: raw.objetivos, rendas: meta.rendas, periodos: meta.periodos, rulePcts: meta.rulePcts, conexoes: meta.conexoes, contas: meta.contas, regras: meta.regras, transf: meta.transf, pendentes: meta.pendentes, ignorados: meta.ignorados, planejados: meta.planejados, prefs: meta.prefs, diario: meta.diario, combinados: meta.combinados, tarefas: meta.tarefas, areas: meta.areas, habitos: meta.habitos, guia: meta.guia, compras: meta.compras, recorrentes: meta.recorrentes, incompleta: [1, 2.5].includes(num(meta.esq)) ? num(meta.esq) : false });
 }
 
 /* ─── Consultas e cálculos ─────────────────────────────────────────── */
@@ -700,7 +728,7 @@ function createConta(nome, tipo = 'conta', ext = []) {
 /** <option>s de conta. extra: { none: 'rótulo de sem conta', create: true } */
 function contaOptions(sel, extra = {}) {
   return (extra.none !== false ? `<option value="">${esc(extra.none || 'Sem conta')}</option>` : '')
-    + data.contas.map((c) => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')
+    + data.contas.filter((c) => !c.inv || c.id === sel).map((c) => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.nome)}</option>`).join('')
     + (extra.create ? `<option value="__new" ${sel === '__new' ? 'selected' : ''}>+ Nova conta…</option>` : '');
 }
 function knownIncomeCats() {
@@ -871,7 +899,7 @@ function loadLocal() {
   return null;
 }
 function clearLocalData() {
-  ['fin-v3', 'fin-db', 'fin-obj', 'fin-meta', 'fbSession', 'fin-ai-key', BASE_KEY, ENVIOS_KEY, COPIA_KEY].forEach((k) => LS.del(k));
+  ['fin-v3', 'fin-db', 'fin-obj', 'fin-meta', 'fbSession', 'fin-ai-key', BASE_KEY, ENVIOS_KEY, 'fin-tesouro', ...Object.values(COPIAS).map((x) => x[0])].forEach((k) => LS.del(k));
 }
 
 /* ─── Firebase (REST, sem SDK) ─────────────────────────────────────── */
@@ -953,7 +981,7 @@ async function cloudPut(payload, { doc = 'financas', cond, keepalive = false } =
 /* ─── Sincronização ────────────────────────────────────────────────── */
 /* A conta inteira é um documento só na nuvem. Para um aparelho não apagar o que o outro anotou, cada envio
    diz qual versão ele conhece. Se a nuvem mudou nesse meio-tempo, as duas partes são juntadas e aí sim vão. */
-const BASE_KEY = 'fin-nuvem', ENVIOS_KEY = 'fin-envios', COPIA_KEY = 'fin-copia-cartoes';
+const BASE_KEY = 'fin-nuvem', ENVIOS_KEY = 'fin-envios', COPIAS = { 2: ['fin-copia-cartoes', 'financas_antes_dos_cartoes'], 3: ['fin-copia-cofrinhos', 'financas_antes_dos_cofrinhos'] };
 let pushTimer = null, pushing = false, pendingPush = false, lastPull = 0, semConexao = false;
 /** lida: já li a nuvem nesta visita. versao: '' = não existe ainda. base: como ela estava. envios: horários ainda sem resposta. */
 const nuvemNova = () => ({ lida: false, versao: null, base: null, envios: [] });
@@ -978,8 +1006,15 @@ function save(opts = {}) {
   pushTimer = setTimeout(pushNow, opts.immediate ? 0 : 900);
 }
 const guardarBase = () => { LS.set(BASE_KEY, JSON.stringify({ owner: fbUser.uid, base: nuvem.base })); LS.set(ENVIOS_KEY, JSON.stringify(nuvem.envios)); };
+/** Base guardada pela versão anterior: ganha os mesmos campos calculados que os dados daqui, para não parecer mudança. O número dela fica. */
+function baseAtual(b) {
+  const e = b && b.meta && b.updatedAt !== -1 ? num(b.meta.esq) : ESQ;
+  if (e >= 2.5) return b;
+  const n = JSON.parse(JSON.stringify(serialize(deserialize(b)))); n.meta.esq = e;
+  return n;
+}
 function lerBase(uid) {
-  try { const o = JSON.parse(LS.get(BASE_KEY) || 'null'); if (o && o.owner === uid) return { base: o.base, envios: JSON.parse(LS.get(ENVIOS_KEY) || '[]') }; } catch (e) { /* começa sem base */ }
+  try { const o = JSON.parse(LS.get(BASE_KEY) || 'null'); if (o && o.owner === uid) return { base: baseAtual(o.base), envios: JSON.parse(LS.get(ENVIOS_KEY) || '[]') }; } catch (e) { /* começa sem base */ }
   return {};
 }
 async function enviar(keepalive) {
@@ -1000,19 +1035,25 @@ async function acertarComNuvem() {
   if (n !== nuvem) throw new Error('A conta mudou');
   if (doc && doc.versao && doc.versao === n.versao) { n.lida = true; return {}; }
   const r = { enviar: false, mudou: false, nova: !doc, legado: !!doc && isLegacy(doc.raw) };
-  const esq = doc && !r.legado ? num((doc.raw.meta || {}).esq) : 2, antiga = esq < 2;      // gravada por uma versão do app que não conhece cartões e parcelas
-  let jaTinha = false;
-  if (r.legado || !esq) { jaTinha = await (r.legado ? backupLegacyCloud : guardarCopia)(doc.raw); if (n !== nuvem) throw new Error('A conta mudou'); }
+  const esq = doc && !r.legado ? num((doc.raw.meta || {}).esq) : ESQ, antiga = esq < ESQ;      // gravada por uma versão do app que não conhece todos os campos
+  let falta = {};
+  if (r.legado) await backupLegacyCloud(doc.raw);
+  else if (antiga) {
+    const [c2, c3] = await Promise.all([esq || guardarCopia(doc.raw, 2), esq === 2.5 || guardarCopia(doc.raw, 3)]);
+    falta = { 2: esq < 2 && !!c2, 3: !!c3 };                  // a cópia já existia: a conta já tinha passado para os campos novos
+  }
+  if (n !== nuvem) throw new Error('A conta mudou');
   n.lida = true; n.versao = doc ? doc.versao : '';
   if (!doc) { n.base = null; n.envios = []; r.enviar = true; return r; }
-  const de = deserialize(antiga ? devolverNovos(doc.raw, n.base, esq || jaTinha) : doc.raw), dela = JSON.parse(JSON.stringify(serialize(de)));
+  const de = deserialize(antiga ? devolverNovos(doc.raw, n.base, falta) : doc.raw), dela = JSON.parse(JSON.stringify(serialize(de)));
   const aqui = num(data.updatedAt), la = num(de.updatedAt);
-  const semNovidadeLa = n.envios.includes(la) || (n.base ? num(n.base.updatedAt) === la : aqui > la);
+  const semNovidadeLa = n.envios.includes(la) || (n.base ? num(n.base.updatedAt) === la && num((n.base.meta || {}).esq) >= esq : aqui > la);      // base lida por uma versão anterior não viu os campos novos
   const semNovidadeAqui = !aqui || aqui === la || !n.base || num(n.base.updatedAt) === aqui;
   if (aqui && semNovidadeLa) r.enviar = aqui !== la;
   else if (semNovidadeAqui) { data = de; r.mudou = true; }
   else { data = juntarContas(n.base, JSON.parse(snapshot()), dela); data.updatedAt = Math.max(Date.now(), aqui, la) + 1; r.enviar = r.mudou = true; }
-  if (r.legado || (antiga && !(esq && de.incompleta))) r.enviar = true;
+  data.incompleta = de.incompleta;
+  if (r.legado || (antiga && (de.incompleta || ESQ) !== esq)) r.enviar = true;
   n.base = dela; n.envios = [];
   _memory = null; _extIndex = null;
   saveLocal(); guardarBase();
@@ -1125,15 +1166,23 @@ function juntarContas(antes, meu, seu) {
  * Um aparelho com a versão anterior ainda aberta grava a conta sem os campos que ele não conhece.
  * Não foi a pessoa que apagou: eles voltam da última cópia da nuvem que este aparelho viu.
  */
-function devolverNovos(raw, base, falta) {
+function devolverNovos(raw, base, falta = {}) {
   const b = base && base.updatedAt !== -1 && base.meta, r = JSON.parse(JSON.stringify(raw)), m = r.meta || (r.meta = {});
-  if (!b || b.esq !== 2) { m.esq = falta ? 1 : 2; return r; }      // 1 = pode faltar algo que outro aparelho ainda tem
-  m.esq = 2;
+  const era = num(m.esq), sei = b ? num(b.esq) : 0;                // até onde a nuvem e este aparelho conhecem
+  m.esq = falta[2] && sei < 2 ? 1 : falta[3] && sei < 3 ? 2.5 : ESQ;
+  const nivel2 = era < 2 && (sei >= 2 || (sei === 1 && !era)), nivel3 = era < 3 && (sei === 3 || (sei === 2.5 && era < 2.5));
+  if (!nivel2 && !nivel3) return r;
   const lista = (l) => (Array.isArray(l) ? l.filter(ehObj) : []);
-  const passa = (l, antes, campos) => {
+  const passa = (l, antes, campos, soIgual) => {
     const A = new Map(lista(antes).map((x) => [x.id, x]));
-    lista(l).forEach((x) => { const a = A.get(x.id); if (a && (a.val === undefined || a.val === x.val || a.desc === x.desc)) campos.forEach((c) => { if (a[c] !== undefined && x[c] === undefined) x[c] = a[c]; }); });
+    lista(l).forEach((x) => { const a = A.get(x.id); if (a && (a.val === undefined || a.val === x.val || (!soIgual && a.desc === x.desc))) campos.forEach((c) => { if (a[c] !== undefined && x[c] === undefined) x[c] = a[c]; }); });
   };
+  if (nivel3) {
+    passa(m.contas, b.contas, ['meta', 'iniEm', 'iniDesc', 'inv', 'valores', 'debita']);
+    passa(m.transf, b.transf, ['aj']);
+    passa(m.transf, b.transf, ['qe', 'qs', 'qa'], true);            // mudou o valor na versão antiga: a quantidade de títulos é outra
+  }
+  if (!nivel2) return r;
   ['compras', 'recorrentes'].forEach((c) => { const tem = new Set(lista(m[c]).map((x) => x.id)); m[c] = lista(m[c]).concat(lista(b[c]).filter((x) => !tem.has(x.id))); });
   passa(m.contas, b.contas, ['limite', 'fecha', 'vence', 'desde', 'ajustes', 'banco', 'cor']);
   passa(m.transf, b.transf, ['fat', 'cof']);
@@ -1143,11 +1192,12 @@ function devolverNovos(raw, base, falta) {
   return r;
 }
 /** Antes de a conta ganhar os campos novos, uma cópia de como ela estava. Fica a primeira, nunca é trocada. Devolve true se já havia uma. */
-async function guardarCopia(raw) {
-  if (LS.get(COPIA_KEY)) return true;
-  LS.set(COPIA_KEY, '1');
-  try { await cloudPut({ ...raw, backupAt: Date.now() }, { doc: 'financas_antes_dos_cartoes', cond: { exists: false } }); }
-  catch (e) { if (e.conflito) return true; LS.set(COPIA_KEY, JSON.stringify(raw)); }      // as regras podem bloquear: a cópia fica neste aparelho
+async function guardarCopia(raw, nivel) {
+  const [chave, doc] = COPIAS[nivel];
+  if (LS.get(chave)) return true;
+  LS.set(chave, '1');
+  try { await cloudPut({ ...raw, backupAt: Date.now() }, { doc, cond: { exists: false } }); }
+  catch (e) { if (e.conflito) return true; LS.set(chave, JSON.stringify(raw)); }      // as regras podem bloquear: a cópia fica neste aparelho
   return false;
 }
 async function backupLegacyCloud(raw) {
@@ -1199,6 +1249,7 @@ async function primeiraLeitura() {
   renderAll(); refreshOpenModals();
   comecar();
   autoSync();
+  atualizarTesouro();
 }
 
 /** Usa a marca e o visual guardados na conta (o endereço ?marca= vale só para este aparelho). */
@@ -1351,6 +1402,7 @@ async function checkPremiumStatus() {
 /* ─── Estado de interface ──────────────────────────────────────────── */
 const VIEWS = {
   home: { hash: 'hoje', title: 'Hoje', semMes: true },
+  dinheiro: { hash: 'dinheiro', title: 'Dinheiro', grupo: 'dinheiro', semMes: true },
   tx: { hash: 'lancamentos', title: 'Extrato', grupo: 'dinheiro' },
   cartoes: { hash: 'cartoes', title: 'Cartões', grupo: 'dinheiro', semMes: true },
   todomes: { hash: 'todo-mes', title: 'Todo mês', grupo: 'dinheiro' },
@@ -1358,6 +1410,7 @@ const VIEWS = {
   raiox: { hash: 'raio-x', title: 'Onde gastei', grupo: 'dinheiro' },
   budget: { hash: 'orcamento', title: 'Limites', grupo: 'dinheiro' },
   goals: { hash: 'metas', title: 'Guardado', semMes: true, grupo: 'dinheiro' },
+  invest: { hash: 'investimentos', title: 'Investimentos', semMes: true, grupo: 'dinheiro' },
   contas: { hash: 'contas', title: 'Contas', grupo: 'dinheiro' },
   reports: { hash: 'relatorios', title: 'O ano', grupo: 'dinheiro', semMes: true },
   tarefas: { hash: 'tarefas', title: 'Tarefas', grupo: 'rotina', semMes: true },
@@ -1372,12 +1425,14 @@ const ui = {
   search: '',
   txSearch: '', txCat: '', txSort: 'date_desc',
   reportYear: null,
+  mes: '',                       // mês escolhido: volta quando a pessoa passa por uma tela que só fala de agora
   dia: '', agAberta: false,      // agenda da tela Hoje
   filtros: false                 // busca e filtros abertos no extrato e nos limites
 };
+ui.mes = ui.month === currentKey() ? '' : ui.month;
 function setMonth(k) {
   if (!isKey(k)) return;
-  ui.month = k;
+  ui.month = ui.mes = k;
   if (booted && data.prefs.autoPlan && ensureMonthPlanned(k)) save();
   try { sessionStorage.setItem('fin-month', `${k}|${todayISO()}`); } catch (e) { /* noop */ }
   ui.reportYear = null;
@@ -1385,16 +1440,21 @@ function setMonth(k) {
 }
 function go(view) {
   if (!VIEWS[view] || (VIEWS[view].grupo === 'rotina' && !temModulo('rotina'))) view = 'home';
-  if (view === 'home') ui.dia = todayISO();
-  if (VIEWS[view].semMes) ui.month = currentKey();      // telas sem mês no topo valem sempre para agora
+  if (view === 'home') {                          // Hoje é o começo de tudo: o mês volta para o de agora
+    ui.dia = todayISO(); ui.mes = '';
+    try { sessionStorage.removeItem('fin-month'); } catch (e) { /* noop */ }
+  }
   if (view !== ui.view) { ui.filtros = false; ui.search = ui.txSearch = ui.txCat = ui.txConta = ''; }
   const hash = '#' + VIEWS[view].hash;
   if (location.hash !== hash) history.pushState(null, '', hash);
   setView(view);
 }
 function setView(view) {
+  if (view !== ui.view) ui.deDinheiro = ui.view === 'dinheiro';
   ui.view = VIEWS[view] ? view : 'home';
+  ui.month = (VIEWS[ui.view].semMes && ui.view !== 'home' ? '' : ui.mes) || currentKey();      // telas sem mês no topo valem sempre para agora
   renderAll();
+  atualizarTesouro();
   window.scrollTo({ top: 0 });
 }
 function viewFromHash() {
@@ -1426,6 +1486,7 @@ function renderChrome() {
     if (on) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
   });
   $('#monthNav').hidden = !!VIEWS[ui.view].semMes;
+  $('#voltarBtn').hidden = VIEWS[ui.view].grupo !== 'dinheiro' || ui.view === 'dinheiro' || (ui.view === 'goals' && !ui.deDinheiro);      // Guardado também está no menu de baixo
   $$('[data-modulo]').forEach((el) => { el.hidden = !temModulo(el.dataset.modulo); });
   $$('[data-sem-modulo]').forEach((el) => { el.hidden = temModulo(el.dataset.semModulo); });
   const paraHoje = tarefasDeHoje().length;
@@ -1446,19 +1507,15 @@ function renderView() {
   const el = $('#content');
   destroyCharts();
   if (!booted) { el.innerHTML = semConexao ? semConexaoHTML() : skeletonHTML(); return; }
-  const fn = { home: viewHome, budget: viewBudget, tx: viewTx, cartoes: viewCartoes, todomes: viewTodoMes, proximo: viewProximo, raiox: viewRaioX, goals: viewGoals, contas: viewContas, reports: viewReports, tarefas: viewTarefas, habitos: viewHabitos }[ui.view];
+  const fn = { home: viewHome, budget: viewBudget, tx: viewTx, cartoes: viewCartoes, todomes: viewTodoMes, proximo: viewProximo, raiox: viewRaioX, dinheiro: viewDinheiro, invest: viewInvest, goals: viewGoals, contas: viewContas, reports: viewReports, tarefas: viewTarefas, habitos: viewHabitos }[ui.view];
   el.dataset.tela = ui.view;
   el.innerHTML = `<div class="view">${abasHTML()}${fn()}</div>`;
-  const aba = $('.abas [aria-current]', el);
-  if (aba && aba.offsetLeft > innerWidth * 0.6) aba.parentElement.scrollLeft = aba.offsetLeft - 60;
   if (ui.view === 'reports') renderReportCharts();
 }
-/** Abas do grupo no celular (no computador o menu lateral já mostra tudo). */
+/** Tarefas e hábitos trocam entre si no celular. As telas do dinheiro ficam todas em "Dinheiro", com a seta para voltar. */
 function abasHTML() {
-  const g = VIEWS[ui.view].grupo;
-  if (!g) return '';
-  return `<nav class="abas" aria-label="${g === 'rotina' ? 'Rotina' : 'Dinheiro'}">${Object.entries(VIEWS).filter(([, v]) => v.grupo === g)
-    .map(([id, v]) => `<a href="#${v.hash}" data-view="${id}" ${id === ui.view ? 'aria-current="page"' : ''}>${v.title}</a>`).join('')}</nav>`;
+  if (VIEWS[ui.view].grupo !== 'rotina') return '';
+  return `<nav class="abas" aria-label="Rotina">${['tarefas', 'habitos'].map((id) => `<a href="#${VIEWS[id].hash}" data-view="${id}" ${id === ui.view ? 'aria-current="page"' : ''}>${VIEWS[id].title}</a>`).join('')}</nav>`;
 }
 function skeletonHTML() {
   return `<div class="view" aria-busy="true"><div class="skeleton" style="height:170px;margin-top:15px"></div><div class="skeleton" style="height:60px;margin-top:8px"></div><div class="skeleton" style="height:220px;margin-top:30px"></div></div>`;
@@ -1569,69 +1626,48 @@ function txListHTML(k) {
 
 /* ─── Contas: saldos, caixinhas, faturas e transferências ─────────── */
 const CONTA_ICON = { conta: 'bank', cartao: 'wallet', invest: 'coins' };
-/** Movimento de uma conta; com k, só naquele mês. */
-function contaMov(id, k) {
+/** Movimento de uma conta; com k, só naquele mês; com ate, só até aquele dia. */
+function contaMov(id, k, ate) {
   let ins = 0, outs = 0, tin = 0, tout = 0;
-  Object.entries(data.rendas).forEach(([mk, l]) => { if (!k || mk === k) l.forEach((e) => { if (e.conta === id) ins += e.val; }); });
-  Object.entries(data.db).forEach(([mk, l]) => { if (!k || mk === k) l.forEach((c) => c.transactions.forEach((t) => { if (t.conta === id) outs += t.val; })); });
+  const vale = (x, mk) => !ate || (isISO(x.date) ? x.date : mk ? `${mk}-01` : '') <= ate;
+  Object.entries(data.rendas).forEach(([mk, l]) => { if (!k || mk === k) l.forEach((e) => { if (e.conta === id && vale(e, mk)) ins += e.val; }); });
+  Object.entries(data.db).forEach(([mk, l]) => { if (!k || mk === k) l.forEach((c) => c.transactions.forEach((t) => { if (t.conta === id && vale(t, mk)) outs += t.val; })); });
   data.transf.forEach((t) => {
     if (k && (t.date || '').slice(0, 7) !== k) return;
+    if (!vale(t)) return;
     if (t.para === id) tin += t.val;
     if (t.de === id) tout += t.val;
   });
   return { ins: round2(ins), outs: round2(outs), tin: round2(tin), tout: round2(tout) };
 }
-/** Saldo: o real do banco (Open Finance) ou calculado a partir do saldo inicial. Cartão fica negativo quando há fatura. */
+/** Saldo de hoje: o real do banco (Open Finance), o valor do investimento ou a soma dos movimentos. Cartão fica negativo quando há fatura. */
 function contaSaldo(c) {
   if (c.saldoBanco != null) return { val: c.tipo === 'cartao' ? -c.saldoBanco : c.saldoBanco, banco: true, em: c.saldoEm };
-  const m = contaMov(c.id);
+  if (c.inv) return { val: valorInvest(c), banco: false };
+  const m = contaMov(c.id, '', c.tipo === 'cartao' ? '' : todayISO());
   const base = c.tipo === 'cartao' ? -(c.saldoIni || 0) : (c.saldoIni || 0);
   return { val: round2(base + m.ins - m.outs + m.tin - m.tout), banco: false };
 }
 function contasResumo() {
-  const r = { contas: 0, guardado: 0, faturas: 0 };
+  const r = { contas: 0, guardado: 0, investido: 0, faturas: 0 };
   data.contas.forEach((c) => {
     const v = contaSaldo(c).val;
     if (c.tipo === 'cartao') r.faturas += Math.max(-v, 0);
+    else if (c.inv) r.investido += v;
     else if (c.tipo === 'invest') r.guardado += v;
     else r.contas += v;
   });
   Object.keys(r).forEach((x) => { r[x] = round2(r[x]); });
-  r.liquido = round2(r.contas + r.guardado - r.faturas);
+  r.liquido = round2(r.contas + r.guardado + r.investido - r.faturas);
   return r;
 }
 /** Saldo da conta no mês, em uma linha. */
-const contaValor = (c) => { const s = contaSaldo(c); return c.tipo === 'cartao' ? { lbl: s.val <= 0 ? 'Fatura em aberto' : 'Crédito', val: Math.abs(s.val) } : { lbl: c.tipo === 'invest' ? 'Guardado' : 'Saldo', val: s.val }; };
-function openConta(id) {
-  const c = contaById(id);
-  if (!c) return;
-  if (c.tipo === 'invest') { openCofre(id); return; }
-  if (c.tipo === 'cartao') { ui.cartao = id; go('cartoes'); return; }
-  const k = ui.month, s = contaSaldo(c), m = contaMov(c.id, k), v = contaValor(c);
-  const linha = (n, x) => (x ? `<div class="linha"><span class="nome">${n}</span><span class="val">${money(x)}</span></div>` : '');
-  openModal({ id: 'contaver', title: esc(c.nome), sub: s.banco ? `Saldo do banco${s.em ? `, ${esc(fmtDateShort(s.em))}` : ''}` : '', width: 440,
-    body: `<div class="abre"><div class="lbl">${v.lbl}</div><div class="num ${v.val < 0 ? 'neg' : ''}">${money(v.val)}</div></div>
-      ${linha(`Entrou em ${esc(monthName(k).toLowerCase())}`, m.ins)}${linha('Saiu', m.outs)}${linha('Veio de outra conta', m.tin)}${linha('Foi para outra conta', m.tout)}`,
-    foot: `<button type="button" class="btn btn-ghost" data-act="conta-edit" data-id="${esc(c.id)}">Editar</button><button type="button" class="btn btn-primary" data-act="transfer" data-de="${esc(c.id)}">Transferir</button>` });
-}
-function viewContas() {
-  const k = ui.month, contas = data.contas.filter((c) => c.tipo === 'conta');
-  if (!contas.length) {
-    return `<section class="empty"><h3>Quanto tem em cada conta?</h3><p>Cadastre o banco ou a carteira e veja o saldo de cada um.</p><div class="actions"><button class="btn btn-primary" data-act="conta-new">Nova conta</button><button class="btn btn-secondary" data-act="open-import" data-tab="bank">Conectar o banco</button></div></section>`;
-  }
-  const r = contasResumo();
-  const linhas = contas.map((c) => { const v = contaValor(c); return `<button class="linha" data-act="conta-ver" data-id="${esc(c.id)}"><span class="nome">${esc(c.nome)}<small>${v.lbl}</small></span><span class="val forte ${v.val < 0 ? 'neg' : ''}">${money(v.val)}</span></button>`; }).join('');
-  const tfs = data.transf.filter((t) => (t.date || '').slice(0, 7) === k).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id - a.id);
-  return `<div class="duo"><div><span>Nas contas</span><b>${money(r.contas)}</b></div><button data-act="go-goals"><span>Guardado${icon('chev-r', 'i-sm')}</span><b>${money(r.guardado)}</b></button></div>
-    <div style="margin-top:14px">${linhas}</div>
-    <div class="toolbar"><button class="btn btn-secondary btn-sm" data-act="conta-new">Nova conta</button><button class="btn btn-secondary btn-sm" data-act="transfer">Transferir</button></div>
-    ${tfs.length ? `<details class="mais section" data-lembrar="transf" ${ui.transfAberta ? 'open' : ''}><summary>Transferências de ${esc(monthName(k).toLowerCase())}${icon('chev-d')}</summary>${tfs.map((t) => `<button class="linha" data-act="tf-edit" data-id="${t.id}"><span class="nome">${esc(contaNome(t.de) || 'Fora do app')} para ${esc(contaNome(t.para) || 'fora do app')}<small>${esc(fmtDay(t.date))}</small></span><span class="val">${money(t.val)}</span></button>`).join('')}</details>` : ''}`;
-}
+const contaValor = (c) => { const s = contaSaldo(c); return c.tipo === 'cartao' ? { lbl: s.val <= 0 ? 'Fatura em aberto' : 'Crédito', val: Math.abs(s.val) } : { lbl: c.inv ? 'Investido' : c.tipo === 'invest' ? 'Guardado' : 'Saldo', val: s.val }; };
 /* Formulário de conta (nome, tipo, saldo inicial) */
 function openContaForm(id) {
   const c = contaById(id);
   if (c && c.tipo === 'cartao') { openCartaoForm(id); return; }
-  if (c && c.tipo === 'invest') { openCofreForm(id); return; }
+  if (c && c.tipo === 'invest') { (c.inv ? openInvForm : openCofreForm)(id); return; }
   const tipo = c ? c.tipo : 'conta';
   const body = `<form data-form="conta" id="contaForm" data-id="${c ? esc(c.id) : ''}" autocomplete="off" novalidate>
     <div class="field"><label for="ctNome">Nome</label><input class="input" id="ctNome" name="nome" maxlength="40" value="${esc(c ? c.nome : '')}" placeholder="Ex.: Nubank, Caixinha Viagem" autofocus></div>
@@ -1662,49 +1698,12 @@ function saveContaForm(f) {
   toast(`Conta ${c.nome} salva`);
 }
 
-/* Transferência entre contas */
-function openTransfer(opts = {}) {
-  if (data.contas.length < 2) { toast('Cadastre pelo menos duas contas para transferir', 'warn'); openContaForm(); return; }
-  const t = opts.id ? data.transf.find((x) => x.id === opts.id) : null;
-  const de = t ? t.de : opts.de || '', para = t ? t.para : opts.para || '';
-  const paraC = contaById(para);
-  const sub = paraC && paraC.tipo === 'cartao' ? 'Pagamento de fatura' : paraC && paraC.tipo === 'invest' ? 'Guardar na caixinha' : '';
-  const body = `<form data-form="transf" id="transfForm" data-id="${t ? t.id : ''}" autocomplete="off" novalidate>
-    <div class="row-2 keep">
-      <div class="field"><label for="tfDe">De</label><select class="input" id="tfDe" name="de">${contaOptions(de, { none: 'Escolha a conta' })}</select></div>
-      <div class="field"><label for="tfPara">Para</label><select class="input" id="tfPara" name="para">${contaOptions(para, { none: 'Escolha a conta' })}</select></div>
-    </div>
-    <div class="row-2 keep">
-      <div class="field"><label for="tfVal">Valor</label><input class="input input-money" id="tfVal" name="val" inputmode="decimal" placeholder="R$ 0,00" value="${t ? moneyInput(t.val) : ''}" autofocus></div>
-      <div class="field"><label for="tfDate">Data</label><input class="input" type="date" id="tfDate" name="date" value="${t ? esc(t.date) : todayISO()}"></div>
-    </div>
-    <div class="field"><label for="tfDesc">Descrição <span class="opt">(opcional)</span></label><input class="input" id="tfDesc" name="desc" maxlength="80" value="${esc(t ? t.desc : sub)}" placeholder="Ex.: reserva de emergência"></div>
-    <p class="hint">Transferências não contam como gasto nem como entrada, só mudam o dinheiro de lugar.</p>
-  </form>`;
-  openModal({
-    id: 'transf', title: t ? 'Editar transferência' : 'Transferir entre contas', width: 460, body,
-    foot: `${t ? `<button type="button" class="btn btn-danger shrink" data-act="tf-del" data-id="${t.id}" title="Excluir" aria-label="Excluir transferência">${icon('trash', 'i-sm')}</button>` : ''}<button type="button" class="btn btn-ghost" data-close>Cancelar</button><button type="submit" class="btn btn-primary" form="transfForm">${icon('check', 'i-sm')}Salvar</button>`
-  });
-}
-function saveTransfForm(f) {
-  const de = f.de.value, para = f.para.value;
-  if (!contaById(de)) return markInvalid(f.de, 'Escolha a conta de origem');
-  if (!contaById(para)) return markInvalid(f.para, 'Escolha a conta de destino');
-  if (de === para) return markInvalid(f.para, 'Escolha uma conta diferente');
-  const val = parseMoney(f.val.value);
-  if (!(val > 0)) return markInvalid(f.val, 'Informe um valor maior que zero');
-  const fields = { date: isISO(f.date.value) ? f.date.value : todayISO(), de, para, val, desc: str(f.desc.value) };
-  const cur = data.transf.find((x) => x.id === +f.dataset.id);
-  if (cur) Object.assign(cur, fields); else data.transf.push({ id: newId(), ...fields });
-  save(); closeModal('transf'); renderAll();
-  toast(`${fmt(val)}: ${contaNome(de)} → ${contaNome(para)}`);
-}
 function deleteTransf(id) {
   const t = data.transf.find((x) => x.id === id);
   if (!t) return;
   const snap = snapshot();
   data.transf = data.transf.filter((x) => x !== t);
-  save(); ['transf', 'pagarfat', 'cofremov'].forEach(closeModal); renderAll(); refreshOpenModals();
+  save(); ['transf', 'pagarfat', 'cofremov', 'ajuste'].forEach(closeModal); renderAll(); refreshOpenModals();
   undoToast(t.fat ? 'Pagamento excluído' : 'Movimento excluído', snap);
 }
 
@@ -1714,7 +1713,7 @@ function viewGoals() {
   const order = { Alta: 0, Media: 1, Baixa: 2 };
   const ativas = all.filter((o) => o.status !== 'Comprado').sort((a, b) => order[a.prio] - order[b.prio] || goalProgress(b) - goalProgress(a));
   const cofres = cofrinhos(), total = round2(sum(cofres, (c) => contaSaldo(c).val));
-  if (!all.length && !cofres.length) return `<section class="empty"><h3>Quer guardar dinheiro?</h3><p>Um cofrinho só tem nome e saldo. Uma meta diz quanto custa e até quando.</p><div class="actions"><button class="btn btn-primary" data-act="cofre-novo">Novo cofrinho</button><button class="btn btn-secondary" data-act="add-goal">Criar uma meta</button></div></section>`;
+  if (!all.length && !cofres.length) return `<section class="empty"><h3>Quer guardar dinheiro?</h3><p>Faça um cofrinho para cada coisa. Se quiser, diga quanto quer juntar e até quando.</p><div class="actions"><button class="btn btn-primary" data-act="cofre-novo">Novo cofrinho</button></div></section>`;
   return `${cofres.length ? `<div class="abre"><div class="lbl">Nos cofrinhos</div><div class="num">${money(total)}</div></div>` : ''}
     <section class="cofres"><div class="section-head"><h2 class="section-title">Cofrinhos</h2></div>${cofrinhosHTML()}<button class="link-btn" data-act="cofre-novo">${icon('plus', 'i-sm')}Novo cofrinho</button></section>
     <section><div class="section-head"><h2 class="section-title">Metas</h2></div>${ativas.map(goalCardHTML).join('')}<button class="link-btn" data-act="add-goal">${icon('plus', 'i-sm')}Nova meta</button></section>
@@ -1932,7 +1931,10 @@ function setModalBody(id, html) { const el = $(`#m-${id} .modal-body`); if (el) 
 function refreshOpenModals() {
   if (isOpen('cattx')) { const el = $('[data-cattx]'); if (el) refreshCatTx(+el.dataset.cattx); }
   if (isOpen('fatura')) refreshFatura();
-  if (isOpen('cofre')) { const el = $('[data-cofre]'), c = el && contaById(el.dataset.cofre); if (c) el.innerHTML = cofreCorpoHTML(c); else closeModal('cofre'); }
+  if (isOpen('limite')) { const el = $('[data-limite]'), c = el && ehCartao(el.dataset.limite); if (c && c.limite) el.innerHTML = limiteCorpoHTML(c); else closeModal('limite'); }
+  if (isOpen('cofre')) { const el = $('[data-cofre]'), c = el && contaById(el.dataset.cofre); if (c) { el.innerHTML = cofreCorpoHTML(c); $('#m-cofre .modal-foot').innerHTML = cofrePeHTML(c); } else closeModal('cofre'); }
+  if (isOpen('contaver')) { const el = $('[data-contaver]'), c = el && contaById(el.dataset.contaver); if (c) el.innerHTML = contaCorpoHTML(c); else closeModal('contaver'); }
+  if (isOpen('projecao')) pintarProjecao();
 }
 function markInvalid(input, msg) {
   if (!input) return false;
@@ -2114,6 +2116,14 @@ function updateQuickSuggest() {
   $('#qSug').innerHTML = nome && !naLista ? `<button type="button" class="chip" data-act="quick-pick-cat" data-name="${esc(nome)}">${esc(nome)}</button>` : '';
   marcarQuickCat();
 }
+/** Põe um gasto na categoria dele, criando a categoria se for a primeira vez no mês. */
+function porGasto(k, { desc, val, date, conta, cat, tipo }, extra = () => ({})) {
+  let c = findCatByName(k, cat);
+  if (!c) { c = { id: newId(), cat, plan: null, banco: '', tipo: tipo || '', done: false, fixa: false, transactions: [] }; catsMut(k).push(c); }
+  const t = { id: newId(), desc, val, date, mao: true, ...(conta ? { conta } : {}), ...extra(c.cat, c.tipo) };
+  c.transactions.push(t);
+  return { c, t };
+}
 function saveQuick(keepOpen) {
   const f = $('#quickForm');
   if (!f) return;
@@ -2151,9 +2161,7 @@ function saveQuick(keepOpen) {
       if (keepOpen) { f.val.value = ''; f.desc.value = ''; f.cat.value = ''; $('[data-pagamento]', f).dataset.modo = ''; pintarPagamento(); updateQuickSuggest(); f.val.focus(); } else closeModal('quick');
       return;
     }
-    let c = findCatByName(k, name);
-    if (!c) { c = { id: newId(), cat: name, plan: null, banco: '', tipo: f.tipo.value, done: false, fixa: false, transactions: [] }; catsMut(k).push(c); }
-    c.transactions.push({ id: newId(), desc, val, date, mao: true, ...(conta ? { conta } : {}), ...repetir(c.cat, c.tipo) });
+    const { c } = porGasto(k, { desc, val, date, conta, cat: name, tipo: f.tipo.value }, repetir);
     save(); renderAll(); refreshOpenModals();
     const sp = txTotal(c);
     const over = c.plan != null && c.tipo !== 'P' && sp > c.plan;
@@ -2492,6 +2500,7 @@ function openGoal(id) {
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span class="hint" id="gMonthsHint"></span><button type="button" class="link-btn" data-act="goal-fill-months">Marcar até o prazo</button></div>
       </div>
       <div data-when="parc"><div class="section-label">Pago em cada mês</div><div class="parc-table" id="gParc"></div><div class="total-box" style="margin-top:10px"><span>Total</span><b id="gParcTotal">R$ 0,00</b></div></div>
+      ${o && o.status === 'Nao comprado' ? `<button type="button" class="link-btn" data-act="meta-cofre" data-id="${o.id}">Virar cofrinho</button>` : ''}
     </details>
   </form>`;
   openModal({
@@ -2780,17 +2789,18 @@ function reopenSettings() {
 async function deleteConta(id) {
   const c = contaById(id);
   if (!c) return;
-  const ok = await confirmDialog({ title: `Excluir ${c.nome}?`, text: c.tipo === 'cartao' ? 'As compras continuam nos meses, só deixam de estar em um cartão.' : c.tipo === 'invest' ? 'O cofrinho e o histórico dele somem.' : 'Os lançamentos continuam no app, só deixam de estar ligados a essa conta.', confirm: 'Excluir', danger: true });
+  const ok = await confirmDialog({ title: `Excluir ${c.nome}?`, text: c.tipo === 'cartao' ? 'As compras continuam nos meses, só deixam de estar em um cartão.' : c.tipo === 'invest' ? `O ${c.inv ? 'investimento' : 'cofrinho'} e o histórico dele somem.` : 'Os lançamentos continuam no app, só deixam de estar ligados a essa conta.', confirm: 'Excluir', danger: true });
   if (!ok) return;
   const snap = snapshot();
   data.contas = data.contas.filter((x) => x.id !== id);
+  data.contas.forEach((x) => { if (x.debita === id) delete x.debita; });
   Object.values(data.db).forEach((l) => l.forEach((cat) => cat.transactions.forEach((t) => { if (t.conta === id) { delete t.conta; delete t.fat; } })));
   Object.values(data.rendas).forEach((l) => l.forEach((e) => { if (e.conta === id) delete e.conta; }));
   data.compras.concat(data.recorrentes).forEach((x) => { if (x.conta === id) { x.conta = ''; delete x.fat; } });
   // O dinheiro que saiu da outra conta continua tendo saído: só perde o destino
   data.transf.forEach((t) => { ['de', 'para'].forEach((l) => { if (t[l] === id) t[l] = ''; }); });
   data.transf = data.transf.filter((t) => contaById(t.de) || contaById(t.para));
-  save(); ['conta', 'cartao', 'cofreform', 'cofre', 'fatura'].forEach(closeModal); renderAll(); if (isOpen('settings')) reopenSettings();
+  save(); ['conta', 'contaver', 'cartao', 'cofreform', 'cofre', 'invform', 'fatura'].forEach(closeModal); renderAll(); if (isOpen('settings')) reopenSettings();
   undoToast(`${c.nome}: ${c.tipo === 'conta' ? 'conta excluída' : 'excluído'}`, snap);
 }
 function openSettings() {
@@ -2811,6 +2821,7 @@ function openSettings() {
     ${autoSettingsHTML()}
     ${contasSettingsHTML()}
     ${regrasSettingsHTML()}
+    ${acessosHTML()}
     ${secHTML('ia', 'Ler fatura com IA', `<p>Só se a leitura normal não funcionar com o seu cartão. Usa uma chave do <a href="https://openrouter.ai/keys" target="_blank" rel="noopener">OpenRouter</a>, guardada neste aparelho.</p>
       <form data-form="ai" id="aiForm" autocomplete="off">
         <div class="field"><label for="aiKey">Chave</label><input class="input" id="aiKey" name="key" type="password" placeholder="sk-or-v1-…" value="${esc(key)}" autocomplete="off" spellcheck="false"></div>
@@ -3126,7 +3137,7 @@ function detectTransfers(items) {
 }
 /** Nome de um lado da transferência (conta do app, conta do banco ou caixinha a criar). */
 function tfSideName(acc, conta, accName) {
-  if (conta === '__invest') { const c = data.contas.find((x) => x.tipo === 'invest'); return c ? c.nome : 'Caixinha (nova)'; }
+  if (conta === '__invest') { const c = cofrinhos()[0]; return c ? c.nome : 'Caixinha (nova)'; }
   if (conta) return contaNome(conta) || 'Conta';
   const c = acc && data.contas.find((x) => x.ext.includes(acc));
   return c ? c.nome : accName || 'Conta';
@@ -3198,7 +3209,7 @@ function trocarMarcacao(k, c, it) {
 function writeItems(sel, ctx) {
   const r = { nOut: 0, nIn: 0, nTf: 0, nRules: 0, months: new Set() };
   let investId = null;
-  const investConta = () => investId || (investId = (data.contas.find((c) => c.tipo === 'invest') || createConta('Caixinha', 'invest')).id);
+  const investConta = () => investId || (investId = (cofrinhos()[0] || createConta('Caixinha', 'invest')).id);
   const side = (acc, conta) => (conta === '__invest' ? investConta() : conta ? (contaById(conta) ? conta : '') : acc ? ctx.contaOfAcc(acc) : '');
   sel.forEach((it) => {
     if (it.kind === 'tf') {
@@ -3853,6 +3864,8 @@ function aiResultToItems(r) {
 const idOf = (el) => +el.dataset.id;
 const ACTIONS = {
   // navegação
+  'go-dinheiro': () => { closeAllModals(); go('dinheiro'); },
+  'go-invest': () => { closeAllModals(); go('invest'); },
   'go-budget': () => go('budget'),
   'go-tx': () => go('tx'),
   'go-goals': () => go('goals'),
@@ -3863,7 +3876,6 @@ const ACTIONS = {
   'conta-ver': (el) => openConta(el.dataset.id),
   'conta-edit': (el) => openContaForm(el.dataset.id),
   transfer: (el) => openTransfer({ de: el.dataset.de, para: el.dataset.para }),
-  'tf-edit': (el) => openTransfer({ id: +el.dataset.id }),
   'tf-del': (el) => deleteTransf(+el.dataset.id),
   'goto-month': (el) => { setMonth(el.dataset.key); go('budget'); },
   'month-prev': () => setMonth(shiftKey(ui.month, -1)),
@@ -4115,6 +4127,10 @@ if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListen
 <script src="bancos.js"></script>
 <script src="cartoes.js"></script>
 <script src="previsto.js"></script>
+<script src="contas.js"></script>
+<script src="guardado.js"></script>
+<script src="investir.js"></script>
+<script src="acessos.js"></script>
 <script src="rotina.js"></script>
 <script src="hoje.js"></script>
 <script src="comeco.js"></script>

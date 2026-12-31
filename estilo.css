@@ -112,6 +112,7 @@ select.input { appearance: none; padding-right: 36px; cursor: pointer;
   background-repeat: no-repeat; background-size: 6px 6px, 6px 6px; background-position: right 20px center, right 14px center; }
 textarea.input { resize: vertical; min-height: 120px; line-height: 1.5; }
 .input-money { font-size: 40px; font-weight: 700; letter-spacing: -.02em; text-align: center; min-height: 84px; }
+.input.token { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; word-break: break-all; }
 .input-wrap { position: relative; }
 .input-wrap .prefix { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--text-3); font-weight: 600; pointer-events: none; }
 .input-wrap .input { padding-left: 44px; }
@@ -288,7 +289,8 @@ button.linha-bloco:hover, .duo button:hover { background: var(--surface-3); }
 .cores button::after { content: ''; position: absolute; inset: -8px -3px; }
 .cores button[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: 2px; }
 .cores button[aria-pressed="true"] .i { opacity: 1; }
-.cartao-pe { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; margin-top: 8px; font-size: 15px; }
+.cartao-pe { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; width: 100%; min-height: 44px; margin: 0 0 -8px; font-size: 15px; text-align: left; }
+.cartao-pe .i { margin-left: 4px; vertical-align: -3px; }
 
 /* O que ainda não aconteceu: contorno tracejado, nunca cheio */
 .previstos { margin-top: 12px; border: 2px dashed var(--border-2); border-radius: var(--r-lg); padding: 0 14px; }
@@ -310,7 +312,39 @@ button.linha-bloco:hover, .duo button:hover { background: var(--surface-3); }
 .linha.total .nome { font-weight: 600; }
 .linha.prox { margin-top: 8px; padding: 8px 16px; border: 0; border-radius: var(--r); background: var(--surface); }
 .ir-todo-mes { margin-top: 24px; border-top: 1px solid var(--border); }
-.cofre-nome { text-align: left; min-height: 44px; }
+.cofre { display: flex; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.cofre-nome { flex: 1; min-width: 0; min-height: 44px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; text-align: left; font-size: 17px; line-height: 1.25; }
+.cofre-nome > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cofre-nome:hover > span:first-child { text-decoration: underline; text-underline-offset: 3px; }
+.cofre-nome .bar, .cofre-nome small { grid-column: 1 / -1; }
+.cofre-nome .bar { height: 8px; margin: 8px 0 6px; } .cofre-nome small { display: block; font-size: 15px; color: var(--text-3); } .cofre-nome small b { font-size: inherit; font-weight: 600; color: var(--text); }
+.cofre-meta { margin-top: 8px; font-size: 15px; line-height: 1.45; color: var(--text-2); } .cofre-meta b { color: var(--text); }
+.linha .nome small .money, .cofre-meta .money { font-weight: inherit; }
+.linha .val small.neg { color: var(--neg); }
+.inv-preco { margin: 10px 0 2px; font-size: 15px; line-height: 1.45; }
+
+/* Dinheiro: todos os lugares em uma tela */
+.lugares button { min-height: 92px; justify-content: space-between; }
+.lugares > * > span { font-size: 16px; } .lugares .i { color: var(--text-3); }
+.destinos { margin-top: 14px; }
+.destinos .linha { min-height: 58px; }
+.destinos .val { font-size: 16px; font-weight: 400; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; max-width: 58%; }
+
+/* Gráfico de um valor no tempo */
+.graf { margin: 16px 0 4px; border-radius: var(--r-sm); touch-action: pan-y; cursor: crosshair; }
+.graf-area { position: relative; height: 168px; margin: 0 6px 0 48px; }
+.graf-area > i { position: absolute; left: 0; right: 0; height: 1px; background: var(--border); font-style: normal; }
+.graf-area > i span { position: absolute; left: -48px; top: -7px; font-size: 13px; color: var(--text-3); line-height: 1; }
+.graf svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.graf path { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.graf .graf-linha { stroke: var(--p); } .graf .graf-base { stroke: var(--text-3); stroke-dasharray: 5 5; } .graf .graf-cheio { fill: color-mix(in srgb, var(--p) 12%, transparent); stroke: none; }
+.graf-ponto { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: var(--p); box-shadow: 0 0 0 2px var(--folha); }
+.graf-cruz { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border-2); }
+.graf-dica { position: absolute; top: -8px; padding: 6px 10px; border-radius: var(--r-sm); background: var(--tx); color: var(--folha); font-size: 13px; line-height: 1.35; white-space: nowrap; pointer-events: none; z-index: 1; }
+.graf-dica b { display: block; font-size: 15px; } .graf-dica span { display: block; } .graf-dica .money { display: inline; }
+.graf figcaption { display: flex; justify-content: space-between; gap: 16px; margin: 12px 0 0 48px; font-size: 14px; color: var(--text-3); }
+.graf-leg { display: inline-flex; align-items: center; gap: 7px; } .graf-leg i { width: 18px; height: 0; border-top: 2px solid var(--p); } .graf-leg.base i { border-top: 2px dashed var(--text-3); }
+.graf figcaption:has(.graf-leg) { justify-content: flex-start; }
+.chip-data { position: relative; } .chip-data input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; } .chip-data:focus-within { outline: 2px solid var(--ac); outline-offset: 2px; }
 .section-head + .link-btn { margin-top: 4px; }
 section > .link-btn + .link-btn { margin-left: 18px; }
 [data-pagamento] { margin: -4px 0 14px; }
@@ -598,7 +632,7 @@ table.data td.dim { color: var(--text-3); }
 .main { min-width: 0; display: flex; flex-direction: column; }
 .topbar { position: sticky; top: 0; z-index: 40; height: var(--topbar-h); display: flex; align-items: center; gap: 10px; padding: 0 36px; background: var(--fundo); }
 .topbar.scrolled { box-shadow: 0 1px 0 var(--border); }
-.topbar .brand { display: none; }
+.topbar .brand, .topbar .voltar { display: none; }
 .page-title { font-size: 26px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; }
 .topbar-spacer { flex: 1; }
 .month-nav { display: flex; align-items: center; }
@@ -832,6 +866,7 @@ table.data td.dim { color: var(--text-3); }
   .sidebar { display: none; }
   .topbar { padding: env(safe-area-inset-top) 10px 0 16px; height: calc(var(--topbar-h) + env(safe-area-inset-top)); gap: 8px; }
   .topbar .brand { display: flex; }
+  .topbar .voltar { margin: 0 -8px 0 -12px; } .topbar .voltar:not([hidden]) + .brand { display: none; }
   .topbar .brand > div { display: none; }
   .topbar .brand-logo { width: 28px; }
   .page-title { font-size: 20px; overflow: hidden; text-overflow: ellipsis; }
@@ -842,12 +877,10 @@ table.data td.dim { color: var(--text-3); }
   .month-btn { font-size: 16px; padding: 0 2px; }
   .month-btn .yr, .month-btn .i { display: none; }
   .content { padding: 0 16px 130px; }
-  .abas { display: flex; gap: 20px; overflow-x: auto; margin: 0 -16px 14px; padding: 0 16px; scrollbar-width: none; box-shadow: inset 0 -1px 0 var(--border); }
-  .abas::-webkit-scrollbar { display: none; }
-  .abas a { flex: 0 0 auto; min-height: 44px; display: inline-flex; align-items: center; font-weight: 500; font-size: 16px; text-decoration: none; color: var(--text-3); }
-  .abas a[aria-current="page"] { color: var(--text); font-weight: 600; box-shadow: inset 0 -3px 0 var(--ac); }
-  .grid-2 { grid-template-columns: minmax(0, 1fr); }
-  .muro { --muro-h: 226px; }
+  .topbar .voltar:not([hidden]) { display: grid; }
+  .abas { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 0 0 14px; padding: 4px; border-radius: var(--r); background: var(--surface); }
+  .abas a { min-height: 44px; display: grid; place-items: center; border-radius: var(--r-sm); font-weight: 500; font-size: 16px; text-decoration: none; color: var(--text-3); }
+  .abas a[aria-current="page"] { color: var(--text); font-weight: 600; background: var(--folha); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
   .duo b { font-size: 21px; }
   .duo.tres { grid-template-columns: minmax(0, 1fr); gap: 0; background: var(--surface); border-radius: var(--r-lg); padding: 6px 16px; }
   .duo.tres > * { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 9px 0; background: none; border-radius: 0; } .duo.tres b { margin: 0; font-size: 19px; }

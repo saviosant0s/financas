@@ -1,5 +1,7 @@
 {
   "functions": {
+    "api/v1/index.js": { "maxDuration": 60, "includeFiles": "{index.html,*.js,api/_lib/livro.js}" },
     "api/**/*.js": { "maxDuration": 60 }
-  }
+  },
+  "rewrites": [{ "source": "/api/v1/:rota*", "destination": "/api/v1?rota=:rota*" }]
 }

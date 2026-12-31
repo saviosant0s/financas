@@ -1,7 +1,7 @@
 'use strict';
 /* =====================================================================
    PREVISTO — o que entra e sai todo mês, o que ainda vai vir em cada
-   mês, a conta do mês que vem e os cofrinhos.
+   mês e a conta do mês que vem.
    O previsto nunca é gravado nos meses: é calculado a partir das contas
    de todo mês, das contas fixas e das parcelas. Vira de verdade quando a
    pessoa confirma, ou quando ela já anotou (ou importou) o mesmo valor.
@@ -195,22 +195,27 @@ function pintarRec() {
   const f = $('#recForm');
   if (f) $('#rcCatList').innerHTML = (f.kind.value === 'in' ? knownIncomeCats() : knownCategories().map((c) => c.name)).map((n) => `<option value="${esc(n)}"></option>`).join('');
 }
-function saveRecForm(f) {
-  const val = parseMoney(f.val.value), desc = str(f.desc.value), kind = f.kind.value === 'in' ? 'in' : 'out', util = !!f.util.value, dia = Math.round(+f.dia.value || 0), ate = Math.round(+f.ate.value || 0);
-  if (!(val > 0)) return markInvalid(f.val, 'Informe um valor maior que zero');
-  if (!desc) return markInvalid(f.desc, 'Diga o que é');
-  if (!(dia >= 1 && dia <= (util ? 22 : 31))) return markInvalid(f.dia, util ? 'De 1 a 22' : 'O dia vai de 1 a 31');
-  if (!util && f.ate.value && !(ate > dia && ate <= 31)) return markInvalid(f.ate, 'Tem que ser depois do primeiro dia');
-  let cat = str(f.cat.value), tipo = '';
+/** Campos de uma conta de todo mês, com a categoria adivinhada pelo nome quando a pessoa não disse. */
+function montarRec({ kind, desc, val, cat = '', conta = '', dia, util, ate }) {
+  let tipo = '';
   if (kind === 'out') {
     const g = cat ? null : guessCategory(desc);
     cat = cat || (g ? g.cat : desc);
     const c = knownCategories().find((x) => norm(x.name) === norm(cat));
     if (c) { cat = c.name; tipo = c.tipo; } else tipo = (g && g.tipo) || inferTipo(cat) || inferTipo(desc);
   }
-  const cur = currentKey(), r = recById(f.dataset.id), novo = { kind, desc, val, cat, tipo, conta: contaById(f.conta.value) ? f.conta.value : '', dia, util: util || undefined, ate: !util && ate ? ate : undefined };
-  // Se o dia deste mês já passou, começa no próximo: ninguém quer cadastrar algo já atrasado
-  const limite = util ? diaUtil(cur, dia) : diaNoMes(cur, ate || dia), ini = isKey(f.ini.value) ? f.ini.value : r ? r.ini : limite >= todayISO() ? cur : shiftKey(cur, 1), fim = isKey(f.fim.value) ? f.fim.value : '';
+  return { kind, desc, val, cat, tipo, conta: contaById(conta) ? conta : '', dia, util: util || undefined, ate: !util && ate ? ate : undefined };
+}
+/** Se o dia deste mês já passou, começa no próximo: ninguém quer cadastrar algo já atrasado. */
+const iniDaRec = (r) => { const cur = currentKey(); return (r.util ? diaUtil(cur, r.dia) : diaNoMes(cur, r.ate || r.dia)) >= todayISO() ? cur : shiftKey(cur, 1); };
+function saveRecForm(f) {
+  const val = parseMoney(f.val.value), desc = str(f.desc.value), kind = f.kind.value === 'in' ? 'in' : 'out', util = !!f.util.value, dia = Math.round(+f.dia.value || 0), ate = Math.round(+f.ate.value || 0);
+  if (!(val > 0)) return markInvalid(f.val, 'Informe um valor maior que zero');
+  if (!desc) return markInvalid(f.desc, 'Diga o que é');
+  if (!(dia >= 1 && dia <= (util ? 22 : 31))) return markInvalid(f.dia, util ? 'De 1 a 22' : 'O dia vai de 1 a 31');
+  if (!util && f.ate.value && !(ate > dia && ate <= 31)) return markInvalid(f.ate, 'Tem que ser depois do primeiro dia');
+  const cur = currentKey(), r = recById(f.dataset.id), novo = montarRec({ kind, desc, val, cat: str(f.cat.value), conta: f.conta.value, dia, util, ate });
+  const ini = isKey(f.ini.value) ? f.ini.value : r ? r.ini : iniDaRec(novo), fim = isKey(f.fim.value) ? f.fim.value : '';
   if (fim && fim < ini) return markInvalid(f.fim, 'O fim vem antes do começo');
   const snap = snapshot();
   if (r) Object.assign(r, novo, { ini, fim }); else data.recorrentes.push({ id: novoId('rc'), ...novo, ini, fim, pulos: [] });
@@ -283,86 +288,11 @@ function openComprometido(K) {
     ${m.faturas.map((f) => `<button class="linha" data-act="fat-ver" data-id="${esc(f.c.id)}" data-f="${K}">${logoDe(f.c, 'linha-logo')}<span class="nome">Fatura ${esc(f.c.nome)}${f.parcelas ? `<small>${money(f.parcelas)} em parcelas</small>` : ''}</span><span class="val">${money(f.falta)}</span></button>`).join('')}${linha('Contas de todo mês', m.tTodo)}${linha('Parcelas fora do cartão', m.tParc)}${linha('Já anotado', m.ja)}` });
 }
 
-/* ─── Cofrinhos ────────────────────────────────────────────────────── */
-/* Um cofrinho é uma conta do tipo "invest": nome, saldo e os depósitos e retiradas. */
-const cofrinhos = () => data.contas.filter((c) => c.tipo === 'invest');
-/** Quanto foi para os cofrinhos no mês, menos o que voltou (só o que a pessoa disse que sai da sobra). */
-const guardadoNoMes = (k) => { const id = new Set(cofrinhos().map((c) => c.id)); return round2(sum(data.transf.filter((t) => t.cof && (t.date || '').slice(0, 7) === k), (t) => (id.has(t.para) ? t.val : 0) - (id.has(t.de) ? t.val : 0))); };
-function cofrinhosHTML() {
-  const l = cofrinhos();
-  return l.map((c) => `<div class="linha"><button class="nome cofre-nome" data-act="cofre-ver" data-id="${esc(c.id)}">${esc(c.nome)}<small>${money(contaSaldo(c).val)}</small></button><button class="btn btn-secondary btn-sm" data-act="cofre-mov" data-id="${esc(c.id)}">Guardar</button></div>`).join('');
-}
-function cofreCorpoHTML(c) {
-  const s = contaSaldo(c), l = data.transf.filter((t) => t.para === c.id || t.de === c.id).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id - a.id);
-  return `<div class="abre"><div class="lbl">Guardado${s.banco ? ', segundo o banco' : ''}</div><div class="num">${money(s.val)}</div></div>
-    ${l.map((t) => { const pos = t.para === c.id; return `<button class="linha" data-act="tf-edit" data-id="${t.id}"><span class="nome">${pos ? 'Guardou' : 'Tirou'}<small>${esc([fmtDay(t.date), contaNome(pos ? t.de : t.para)].filter(Boolean).join(', '))}</small></span><span class="val ${pos ? 'pos' : ''}">${pos ? '+' : '−'}${money(t.val)}</span></button>`; }).join('') || '<p class="hint" style="padding:10px 0">Nenhum depósito ainda.</p>'}
-    ${c.saldoIni ? `<div class="linha"><span class="nome">Já tinha</span><span class="val">${money(c.saldoIni)}</span></div>` : ''}`;
-}
-function openCofre(id) {
-  const c = contaById(id);
-  if (!c) return;
-  const at = `data-id="${esc(id)}"`;
-  openModal({ id: 'cofre', title: esc(c.nome), width: 440, body: `<div data-cofre="${esc(id)}">${cofreCorpoHTML(c)}</div>`,
-    foot: `<button type="button" class="btn btn-ghost" data-act="cofre-edit" ${at}>Editar</button><button type="button" class="btn btn-secondary" data-act="cofre-mov" ${at} data-tirar="1">Tirar</button><button type="button" class="btn btn-primary" data-act="cofre-mov" ${at}>Guardar</button>` });
-}
-function openCofreForm(id) {
-  const c = contaById(id);
-  openModal({ id: 'cofreform', title: c ? 'Editar cofrinho' : 'Novo cofrinho', width: 420, body: `<form data-form="cofre" id="cofreForm" data-id="${c ? esc(c.id) : ''}" autocomplete="off" novalidate>
-      <div class="field"><label for="cfNome">Nome</label><input class="input" id="cfNome" name="nome" maxlength="40" value="${esc(c ? c.nome : '')}" placeholder="Ex.: viagem" autofocus></div>
-      ${c && c.saldoBanco != null ? '' : `<div class="field"><label for="cfTem">Já tem <span class="opt">(opcional)</span></label><div class="input-wrap"><span class="prefix">R$</span><input class="input" id="cfTem" name="tem" inputmode="decimal" placeholder="0,00" value="${c && c.saldoIni ? moneyInput(c.saldoIni) : ''}"></div>${c ? '<span class="hint">Antes dos depósitos anotados aqui.</span>' : ''}</div>`}</form>`,
-    foot: `${c ? `<button type="button" class="btn btn-danger shrink" data-act="conta-del" data-id="${esc(c.id)}" aria-label="Excluir cofrinho" title="Excluir cofrinho">${icon('trash', 'i-sm')}</button>` : ''}<button type="button" class="btn btn-ghost" data-close>Cancelar</button><button type="submit" class="btn btn-primary" form="cofreForm">Salvar</button>` });
-}
-function saveCofreForm(f) {
-  const nome = str(f.nome.value).slice(0, 40), tem = f.tem && f.tem.value.trim() ? parseMoney(f.tem.value) : 0;
-  if (!nome) return markInvalid(f.nome, 'Dê um nome para o cofrinho');
-  if (cofrinhos().some((x) => x.id !== f.dataset.id && norm(x.nome) === norm(nome))) return markInvalid(f.nome, 'Já existe um cofrinho com esse nome');
-  if (isNaN(tem)) return markInvalid(f.tem, 'Valor inválido');
-  let c = contaById(f.dataset.id);
-  if (!c) { c = { id: novoId('ct'), nome, tipo: 'invest', ext: [] }; data.contas.push(c); }
-  c.nome = nome;
-  if (f.tem) { if (tem) c.saldoIni = tem; else delete c.saldoIni; }
-  save(); closeModal('cofreform'); renderAll(); refreshOpenModals(); if (isOpen('settings')) reopenSettings();
-  toast(`${nome} salvo`);
-}
-/** Guardar ou tirar. t = movimento que já existe. */
-function openCofreMov(id, tirar, t) {
-  const c = contaById(id), contas = data.contas.filter((x) => x.tipo === 'conta'), outra = t ? (tirar ? t.para : t.de) : '';
-  if (!c) return;
-  const k = t && t.date ? t.date.slice(0, 7) : currentKey();
-  openModal({ id: 'cofremov', title: tirar ? 'Tirar do cofrinho' : 'Guardar', sub: esc(c.nome), width: 420, body: `<form data-form="cofre-mov" id="cofreMovForm" data-id="${esc(c.id)}" data-tirar="${tirar ? '1' : ''}" data-tf="${t ? t.id : ''}" autocomplete="off" novalidate>
-      <div class="field"><label for="cmVal">Quanto</label><input class="input input-money" id="cmVal" name="val" inputmode="decimal" placeholder="R$ 0,00" value="${t ? moneyInput(t.val) : ''}" autofocus></div>
-      <div class="field"><label for="cmDate">Dia</label><input class="input" type="date" id="cmDate" name="date" value="${t ? esc(t.date) : todayISO()}"></div>
-      ${contas.length ? `<div class="field"><label for="cmConta">${tirar ? 'Vai para' : 'Sai de'} <span class="opt">(opcional)</span></label><select class="input" id="cmConta" name="conta"><option value="">Não informar</option>${contas.map((x) => `<option value="${esc(x.id)}" ${x.id === outra ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></div>` : ''}
-      ${chaveHTML(tirar ? 'Volta para a sobra do mês' : 'Tirar da sobra do mês', '', `name="cof" ${!t || t.cof ? 'checked' : ''}`)}</form>`,
-    foot: `${t ? `<button type="button" class="btn btn-danger shrink" data-act="tf-del" data-id="${t.id}" aria-label="Excluir" title="Excluir">${icon('trash', 'i-sm')}</button>` : ''}<button type="submit" class="btn btn-primary" form="cofreMovForm">${t ? 'Salvar' : tirar ? 'Tirei' : 'Guardei'}</button>` });
-}
-function saveCofreMov(f) {
-  const c = contaById(f.dataset.id), val = parseMoney(f.val.value), tirar = !!f.dataset.tirar, t = data.transf.find((x) => x.id === +f.dataset.tf);
-  if (!c) return;
-  if (!(val > 0)) return markInvalid(f.val, 'Informe um valor maior que zero');
-  const tem = contaSaldo(c).val + (t ? t.val : 0);
-  if (tirar && val > tem + 0.004) return markInvalid(f.val, `Só tem ${fmt(tem)}`);
-  const outra = f.conta && contaById(f.conta.value) ? f.conta.value : '', snap = snapshot();
-  const campos = { date: isISO(f.date.value) ? f.date.value : todayISO(), de: tirar ? c.id : outra, para: tirar ? outra : c.id, val, desc: t ? t.desc : '' };
-  if (t) { Object.assign(t, campos); if (f.cof.checked) t.cof = true; else delete t.cof; } else data.transf.push({ id: newId(), ...campos, ...(f.cof.checked ? { cof: true } : {}) });
-  save(); closeModal('cofremov'); renderAll(); refreshOpenModals();
-  undoToast(t ? 'Movimento atualizado' : `${fmt(val)} ${tirar ? 'saíram de' : 'guardados em'} ${c.nome}`, snap);
-}
-/** Cada transferência abre no formulário dela: pagamento de fatura, cofrinho ou entre contas. */
-function editarTransf(id) {
-  const t = data.transf.find((x) => x.id === id);
-  if (!t) return;
-  const cofre = [t.para, t.de].map(contaById).find((c) => c && c.tipo === 'invest');
-  if (t.fat && ehCartao(t.para)) openPagarFatura(t.para, t.fat, id);
-  else if (cofre && (t.cof || !contaById(t.de) || !contaById(t.para))) openCofreMov(cofre.id, t.de === cofre.id, t);
-  else openTransfer({ id });
-}
-
 /* ─── Ligações com a página ────────────────────────────────────────── */
 Object.assign(ACTIONS, {
   'go-todomes': () => { closeAllModals(); go('todomes'); },
   'go-proximo': () => { closeAllModals(); go('proximo'); },
-  'ir-todo-mes': (el) => { closeAllModals(); ui.month = el.dataset.k; go('todomes'); setMonth(el.dataset.k); },
+  'ir-todo-mes': (el) => { closeAllModals(); ui.mes = el.dataset.k; go('todomes'); setMonth(el.dataset.k); },
   'ir-extrato': (el) => { closeAllModals(); go('tx'); setMonth(el.dataset.k); },
   'ver-comprometido': (el) => openComprometido(el.dataset.k),
   'rec-nova': (el) => { closePopover(); openRecForm('', { kind: el.dataset.kind || 'out' }); },
@@ -381,18 +311,11 @@ Object.assign(ACTIONS, {
     $('[data-ate]', f).hidden = util; $('#rcDiaLbl').textContent = util ? 'Qual dia útil' : 'Dia'; f.dia.placeholder = util ? 'Ex.: 5' : 'Ex.: 10';
     f.desc.placeholder = entra ? 'Ex.: salário' : 'Ex.: internet'; f.cat.placeholder = entra ? 'Ex.: Salário' : 'Ex.: Assinaturas'; $('#rcContaLbl').textContent = entra ? 'Cai em' : 'Paga com';
     pintarRec();
-  },
-  'cofre-novo': () => { closePopover(); openCofreForm(); },
-  'cofre-ver': (el) => openCofre(el.dataset.id),
-  'cofre-edit': (el) => { closeModal('cofre'); openCofreForm(el.dataset.id); },
-  'cofre-mov': (el) => openCofreMov(el.dataset.id, !!el.dataset.tirar),
-  'tf-edit': (el) => editarTransf(+el.dataset.id)
+  }
 });
 Object.assign(FORMS, {
   rec: (f) => saveRecForm(f),
-  'rec-mes': (f) => saveRecMes(f),
-  cofre: (f) => saveCofreForm(f),
-  'cofre-mov': (f) => saveCofreMov(f)
+  'rec-mes': (f) => saveRecMes(f)
 });
 Object.assign(INPUTS, {
   'rec-desc': debounce(() => { const f = $('#recForm'); if (!f) return; const g = f.kind.value === 'out' && !f.dataset.id && (!f.cat.value || f.cat.dataset.auto === f.cat.value) && f.desc.value.trim().length > 2 ? guessCategory(f.desc.value) : null; if (g) { f.cat.value = g.cat; f.cat.dataset.auto = g.cat; } }, 200)

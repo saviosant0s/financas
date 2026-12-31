@@ -157,7 +157,7 @@ const lugarHTML = (e, max) => `<button class="lugar" data-act="rx-abrir" data-id
 function viewRaioX() {
   const k = ui.month, mes = esc(monthName(k).toLowerCase()), modo = ui.rxModo || 'lugar', r = raioX(k, modo);
   if (!r.lista.length) {
-    return `<section class="empty"><h3>Para onde foi o dinheiro de ${mes}?</h3><p>Jogue a fatura do cartão aqui e veja quanto foi para delivery, 99, mercado…</p><div class="actions"><button class="btn btn-primary" data-act="open-import" data-tab="pdf">Escolher a fatura</button><button class="btn btn-secondary" data-act="gastei">Anotar um gasto</button></div></section>`;
+    return `<section class="empty"><h3>Para onde foi o dinheiro de ${mes}?</h3><p>Cada gasto que você anota aparece aqui, por lugar e por categoria. Se preferir, traga a fatura do cartão e entra tudo de uma vez.</p><div class="actions"><button class="btn btn-primary" data-act="gastei">Anotar um gasto</button><button class="btn btn-secondary" data-act="open-import" data-tab="pdf">Trazer a fatura</button></div></section>`;
   }
   const seg = (v, l) => `<button type="button" data-act="rx-modo" data-value="${v}" aria-pressed="${modo === v}">${l}</button>`;
   const N = 6, resto = r.lista.length - N;

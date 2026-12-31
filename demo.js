@@ -40,7 +40,8 @@ function dadosDemo() {
   for (let i = 1; i <= 9; i++) { const x = somaDias(hoje, -i); if (!comGasto.has(x)) d.diario.push(x); }
   // Cartão, compra em 10 vezes, contas de todo mês e um cofrinho
   const fecha = 20, vence = 28, cartao = { id: 'ctdemo1', nome: 'Nubank', tipo: 'cartao', limite: 2500, fecha, vence, desde: diaHoje >= fecha ? shiftKey(k0, 1) : k0 };
-  d.contas = [{ id: 'ctdemo0', nome: 'Conta do banco', tipo: 'conta', saldoIni: 640 }, cartao, { id: 'ctdemo2', nome: 'Viagem para a praia', tipo: 'invest', saldoIni: 300 }];
+  d.contas = [{ id: 'ctdemo0', nome: 'Conta do banco', tipo: 'conta', saldoIni: 640 }, cartao, { id: 'ctdemo2', nome: 'Viagem para a praia', tipo: 'invest', saldoIni: 300, iniEm: somaDias(hoje, -150), meta: { val: 1500, prazo: shiftKey(k0, 5) } },
+    { id: 'ctdemo3', nome: 'Presentes', tipo: 'invest', saldoIni: 0 }, { id: 'ctdemo4', nome: 'Tesouro IPCA+ 2032', tipo: 'invest', inv: { tipo: 'tesouro', titulo: 'Tesouro IPCA+', venc: '2032-08-15' } }];
   [1, 0].forEach((i) => (d.db[shiftKey(k0, -i)] || []).forEach((c) => { if (['Restaurantes e delivery', 'Compras'].includes(c.cat)) c.transactions.forEach((t) => { t.conta = cartao.id; }); }));
   const k1 = shiftKey(k0, -2), parcelada = (cid, desc, total, n, dd, cat, tipo) => {
     d.compras.push({ id: cid, desc, total, n, conta: cartao.id, cat, tipo, data: `${k1}-${dd}`, primeira: `${k1}-${dd}`, fora: [] });
@@ -51,7 +52,9 @@ function dadosDemo() {
     { id: 'rcdemo2', kind: 'out', desc: 'Spotify', val: 21.9, cat: 'Assinaturas', tipo: 'D', conta: cartao.id, dia: 15, ini: k0, pulos: [] },
     { id: 'rcdemo3', kind: 'out', desc: 'Academia', val: 89.9, cat: 'Saúde', tipo: 'N', conta: '', dia: Math.min(diaHoje + 2, 28), ini: k0, pulos: [] }
   ];
-  d.transf = [[-40, 150], [-9, 80]].map(([n, v]) => ({ id: id++, date: somaDias(hoje, n), de: 'ctdemo0', para: 'ctdemo2', val: v, desc: '', cof: true }));
+  const mov = (n, de, para, v, desc = '') => ({ id: id++, date: somaDias(hoje, n), de, para, val: v, desc, ...(de && para ? { cof: true } : {}) });
+  d.transf = [mov(-118, '', 'ctdemo2', 120), mov(-86, '', 'ctdemo2', 150, 'Encomenda grande'), mov(-61, 'ctdemo2', '', 90, 'Passagem de ida'), mov(-40, 'ctdemo0', 'ctdemo2', 150), mov(-9, 'ctdemo0', 'ctdemo2', 80), mov(-30, '', 'ctdemo3', 60),
+    mov(-145, '', 'ctdemo4', 600), mov(-82, '', 'ctdemo4', 300), mov(-24, 'ctdemo0', 'ctdemo4', 200)];
   const prazo = shiftKey(k0, 8);
   d.objetivos = [
     { id: id++, nome: 'Reserva de emergência', total: 3000, tenho: 1350, prio: 'Alta', status: 'Nao comprado', meses: [], pagamentos: {}, aportes: {}, prazo },
@@ -72,6 +75,14 @@ function dadosDemo() {
   h('Fazer exercício', 1, 1, '', (x, i, sem) => (sem === 2 ? 1 : 0));
   h('Ler um pouco', 4, 1, '', (x, i, sem) => (i && [0, 1, 3, 5].includes(sem) ? 1 : 0));
   return d;
+}
+/** Preços inventados para o exemplo não depender da internet. */
+function dadosTesouroDemo(desde = todayISO()) {
+  const h = todayISO(), dias = [];
+  let i = 0;
+  for (let d = desde; d <= h; d = somaDias(d, 1), i++) { const sem = isoToDate(d).getDay(); if (sem && sem < 6) { const p = round2(2950 * (1 + i * 0.00042) * (1 + 0.012 * Math.sin(i / 11) + 0.004 * Math.sin(i / 2.7))); dias.push([d, round2(p * 1.006), p, 7.47]); } }
+  const t = (titulo, venc, nome, taxa, pu) => ({ titulo, venc, nome, taxa, pu });
+  return { dias, lista: { em: h, titulos: [t('Tesouro IPCA+', '2029-05-15', 'Tesouro IPCA+ 2029', 7, 4118.2), t('Tesouro IPCA+', '2032-08-15', 'Tesouro IPCA+ 2032', 7.47, 3237.88), t('Tesouro Prefixado', '2029-01-01', 'Tesouro Prefixado 2029', 13.47, 780.25), t('Tesouro Selic', '2029-03-01', 'Tesouro Selic 2029', 0.07, 20610.8)] } };
 }
 /** Troca entre o exemplo cheio e uma conta vazia, para ver como é chegar. */
 let demoNova = false;

@@ -38,7 +38,7 @@ function sobraHTML(k) {
   const entra = round2(c.renda - s.renda), sub = [atual && falta > 1 && c.livre > 0 ? `${money(c.livre / falta)} por dia` : '', atual && entra > 0 ? `contando ${money(entra)} que ainda ${entra === 1 ? 'entra' : 'entram'}` : ''].filter(Boolean).join(', ').replace(/^contando/, 'Contando');
   return `<button class="sobra" data-act="ver-mes" data-tour="sobra"><span class="lbl">${c.livre < 0 ? (k > currentKey() ? 'Vai passar' : 'Passou') : atual ? 'Sobra' : k > currentKey() ? 'Deve sobrar' : 'Sobrou'} em ${mes}${icon('chev-r', 'i-sm')}</span>${num(Math.abs(c.livre))}${sub ? `<span class="sub">${sub}</span>` : ''}${c.livre < 0 ? '' : paredeHTML(c.livre / c.renda)}</button>`;
 }
-/** Um aviso só, e só quando pede uma decisão. */
+/** Só quando pede uma decisão, e o mais urgente primeiro. Fatura vencendo ou fechando passa na frente de tudo, até do convite para conhecer o app. */
 function avisoHTML(k) {
   const n = data.pendentes.length;
   if (n) return `<button class="aviso c2" data-act="open-pending"><span>${plural(n, 'lançamento do banco', 'lançamentos do banco')} para revisar</span>${icon('chev-r', 'i-sm')}</button>`;
@@ -134,7 +134,7 @@ function viewHome() {
   return `<div class="casa"><div>
       ${sobraHTML(k)}
       <div class="acoes">${acao('gastei', 'Gastei', 'menos')}${acao('recebi', 'Recebi', 'plus')}${acao('fatura', 'Fatura', 'file')}</div>
-      ${passoHTML() || avisoHTML(k)}
+      ${(k === currentKey() && avisosDeCartaoHTML()) || passoHTML() || avisoHTML(k)}
       ${k === currentKey() ? proximoLinhaHTML() : ''}
       ${r.lista.length ? `<section class="so-largo section"><div class="card-head" style="margin:0"><div class="section-title">Onde gastei</div><button class="link-btn" data-act="go-raiox">Ver tudo</button></div>${r.lista.slice(0, 5).map((e) => lugarHTML(e, r.lista[0].val)).join('')}</section>` : ''}
     </div>${agendaHTML()}</div>`;
