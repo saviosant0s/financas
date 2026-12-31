@@ -60,9 +60,9 @@ function diaVence(c, k) {
 }
 /** Contas fixas do mês. Mês que ainda não foi planejado mostra as do último, só para ver. */
 function contasFixas(k) {
-  const previa = !cats(k).length && k > currentKey(), de = previa ? findSourceMonth(k) || k : k;
+  const previa = k > currentKey() && mesSemPlano(k), de = previa ? findSourceMonth(k) || k : k;
   return cats(de).filter((c) => c.fixa && c.tipo !== 'P' && !isNeutral(c.tipo)).map((c) => {
-    const s = fixaSemRecs(c, k, previa ? 0 : txTotal(c));
+    const aqui = previa ? findCatByName(k, c.cat) : c, s = fixaSemRecs(c, k, aqui ? txTotal(aqui) : 0);
     if (!s) return null;
     const { pago, plan } = s, dia = diaVence(c, k);
     return {
@@ -165,8 +165,7 @@ function viewRaioX() {
     <div class="toolbar"><div class="seg" role="group" aria-label="Agrupar gastos">${seg('lugar', 'Lugares')}${seg('cat', 'Categorias')}</div></div>
     <div>${r.lista.slice(0, ui.rxTudo ? 60 : N).map((e) => lugarHTML(e, r.lista[0].val)).join('')}</div>
     ${resto > 0 ? `<button class="link-btn" data-act="rx-tudo">${ui.rxTudo ? 'Ver menos' : `Ver mais ${resto}`}</button>` : ''}
-    ${planoChamadaHTML(k)}
-    ${combinadoHTML(k)}`;
+    ${planoChamadaHTML(k)}`;
 }
 function abrirLugar(id) {
   const k = ui.month, modo = ui.rxModo || 'lugar', e = raioX(k, modo).lista.find((x) => x.id === id);
@@ -270,12 +269,10 @@ function combinar() {
   closeModal('plano');
   undoToast(lista.length ? `Combinado para ${mes}` : `${mes[0].toUpperCase()}${mes.slice(1)} ficou sem combinado`, snap);
 }
-/** Acompanhamento do que foi combinado para o mês na tela. */
-function combinadoHTML(k) {
-  const l = data.combinados[k];
-  if (!l || !l.length) return '';
-  return `<section class="section"><div class="section-title">O combinado de ${esc(monthName(k).toLowerCase())}</div>
-    ${l.map((c) => { const x = findCatByName(k, c.cat), foi = x ? txTotal(x) : 0; return limiteHTML({ nome: c.cat, foi, max: c.para, act: x ? `data-act="cat-tx" data-id="${x.id}"` : 'disabled' }); }).join('')}</section>`;
+/** O limite desta categoria foi combinado em "Onde segurar"? Diz qual era antes. */
+function combinadoFalado(k, c) {
+  const x = (data.combinados[k] || []).find((y) => norm(y.cat) === norm(c.cat) && y.para === c.plan);
+  return x ? `combinado${x.antes != null && x.antes !== x.para ? `, era ${money(x.antes)}` : ''}` : '';
 }
 /** Barra do limite. Quando passa, mostra o limite e, ao lado, o tanto que passou. */
 function barraHTML(foi, max, bom) {
@@ -284,9 +281,9 @@ function barraHTML(foi, max, bom) {
     : `<span class="bar" role="img" aria-label="${fmtPct(p)} do limite"><span class="bar-fill ${bom ? 'good' : p >= 80 ? 'warn' : ''}" style="width:${clamp(p, 0, 100).toFixed(1)}%"></span></span>`;
 }
 /** Linha com barra: quanto foi e qual é o limite. */
-function limiteHTML({ nome, foi, max, act, bom }) {
+function limiteHTML({ nome, foi, max, act, bom, nota = '' }) {
   const passou = !bom && max != null && foi > max + 0.004;
-  return `<button class="lugar lim" ${act}><span class="nome">${esc(nome)}</span><span class="val ${passou ? 'neg' : ''}">${passou ? `passou <b>${money(foi - max)}</b>` : `<b>${money(foi)}</b>${max != null ? ` de ${money(max)}` : ''}`}</span>
+  return `<button class="lugar lim" ${act}><span class="nome">${esc(nome)}${nota ? `<small>${nota}</small>` : ''}</span><span class="val ${passou ? 'neg' : ''}">${passou ? `passou <b>${money(foi - max)}</b>` : `<b>${money(foi)}</b>${max != null ? ` de ${money(max)}` : ''}`}</span>
     ${max != null ? barraHTML(foi, max, bom) : ''}</button>`;
 }
 

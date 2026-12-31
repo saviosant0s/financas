@@ -73,7 +73,7 @@ const faturaLinhaHTML = (f, atraso) => `<div class="tarefa"><button class="quadr
 /** Dias com algo para fazer: tarefa aberta ou conta a pagar. */
 function diasMarcados(meses) {
   const m = new Set(), h = todayISO();
-  if (temModulo('rotina')) data.tarefas.forEach((t) => { if (!t.feita && t.data) m.add(t.data < h ? h : t.data); });
+  if (temModulo('rotina')) data.tarefas.forEach((t) => { if (!t.feita && t.data && !ehHist(t.txt)) m.add(t.data < h ? h : t.data); });
   const por = cartoes().filter(temDatas).map((c) => faturasDo(c));
   meses.forEach((k) => compromissos(k, por).forEach((x) => { if (x.d >= h || k !== currentKey()) m.add(x.d); else m.add(h); }));
   if (pendentesDeAntes(por).length) m.add(h);
@@ -99,10 +99,10 @@ function diaHTML(d) {
   const titulo = d === h ? `Hoje, ${sem}` : `${sem[0].toUpperCase()}${sem.slice(1)}, dia ${+d.slice(8)}`;
   // Conta atrasada e tarefa atrasada aparecem em hoje, com o dia em que eram
   const contas = compromissos(k).filter((x) => x.d === d || (d === h && x.d < h)).concat(d === h ? pendentesDeAntes() : []).sort((a, b) => a.d.localeCompare(b.d));
-  const tarefas = !rotina ? [] : data.tarefas.filter((t) => (t.feita ? t.feita === d : t.data === d || (d === h && t.data && t.data < h))).sort((a, b) => !!a.feita - !!b.feita || ordemTarefa(a, b));
+  const tarefas = !rotina ? [] : data.tarefas.filter((t) => !ehHist(t.txt)).filter((t) => (t.feita ? t.feita === d : t.data === d || (d === h && t.data && t.data < h))).sort((a, b) => !!a.feita - !!b.feita || ordemTarefa(a, b));
   const MAX = 5, listaC = contas.slice(0, MAX).map((x) => x.html(x.ate < h && x.d < d ? (x.d.slice(0, 7) === k ? `dia ${+x.d.slice(8)}` : fmtDateShort(x.d)) : '')).join('');
   const maisC = contas.length > MAX ? `<button class="link-btn" data-act="go-todomes">Mais ${contas.length - MAX}</button>` : '';
-  const nova = rotina ? `<form class="ag-nova" data-form="tarefa-dia" autocomplete="off"><span class="mais-i" aria-hidden="true">${icon('plus')}</span><input name="txt" maxlength="200" placeholder="Nova tarefa" aria-label="Nova tarefa para este dia" enterkeyhint="done"><button class="btn btn-primary btn-sm" type="submit">Pôr</button></form>` : '';
+  const nova = rotina ? `<form class="ag-nova" data-form="tarefa-dia" autocomplete="off"><span class="mais-i" aria-hidden="true">${icon('plus')}</span><input name="txt" placeholder="Nova tarefa" aria-label="Nova tarefa para este dia" enterkeyhint="done"><button class="btn btn-primary btn-sm" type="submit">Pôr</button></form>` : '';
   const habs = rotina && d <= h && data.habitos.length ? `<div class="ag-bloco"><div class="section-label">Hábitos</div><div class="habs">${data.habitos.map((x) => habHTML(x, d)).join('')}</div></div>` : '';
   return `<div class="ag-dia"><h2>${titulo}</h2>${listaC}${maisC}${tarefas.map((t) => tarefaHTML(t)).join('')}${nova}${habs}${dinheiroDoDiaHTML(d)}</div>`;
 }
@@ -110,7 +110,7 @@ function diaHTML(d) {
 function habHTML(x, d) {
   const v = feitoNoDia(x, d), f = clamp(v / x.alvo, 0, 1);
   const st = f >= 1 ? icon('check', 'i-sm') : x.alvo > 1 ? `${v}/${x.alvo}` : '';
-  return `<button class="hab ${f > 0 && f < 1 ? 'meio' : ''}" data-act="hab-toque" data-id="${x.id}" data-d="${d}" aria-pressed="${f >= 1}" style="--cheio:${f.toFixed(2)}" aria-label="${esc(x.nome)}${x.alvo > 1 ? `, ${v} de ${x.alvo}` : ''}"><span>${esc(x.nome)}</span><span class="st">${st}</span></button>`;
+  return `<button class="hab ${f > 0 && f < 1 ? 'meio' : ''}" data-act="hab-toque" data-id="${x.id}" data-d="${d}" aria-pressed="${f >= 1}" style="--cheio:${f.toFixed(2)}" aria-label="${esc(x.nome)}${x.alvo > 1 ? `, ${v} de ${x.alvo} ${esc(x.un || '')}`.trimEnd() : ''}"><span>${esc(x.nome)}</span><span class="st">${st}</span></button>`;
 }
 function dinheiroDoDiaHTML(d) {
   const h = todayISO(), k = d.slice(0, 7);
@@ -180,5 +180,5 @@ Object.assign(ACTIONS, {
   }
 });
 Object.assign(FORMS, {
-  'tarefa-dia': (f) => { const txt = str(f.txt.value); if (!txt) return; criarTarefa(txt, { data: diaSel() }); save(); renderAll(); const n = $('.ag-nova input'); if (n) n.focus({ preventScroll: true }); }
+  'tarefa-dia': (f) => { const txt = str(f.txt.value); if (!txt || !porTarefa(txt, { data: diaSel() })) return; const n = $('.ag-nova input'); if (n) n.focus({ preventScroll: true }); }
 });

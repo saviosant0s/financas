@@ -133,6 +133,7 @@ function viewDinheiro() {
 }
 
 /* ─── Contas ───────────────────────────────────────────────────────── */
+const nomeTransf = (t) => (t.aj ? `Ajuste em ${contaNome(t.para || t.de)}` : `${contaNome(t.de) || 'Fora do app'} para ${contaNome(t.para) || 'fora do app'}`);
 function viewContas() {
   const k = ui.month, contas = data.contas.filter((c) => c.tipo === 'conta');
   if (!contas.length) {
@@ -141,11 +142,10 @@ function viewContas() {
   const r = contasResumo(), ate = projAte(), p = projecao(ate);
   const linhas = contas.map((c) => { const v = contaValor(c); return `<button class="linha" data-act="conta-ver" data-id="${esc(c.id)}"><span class="nome">${esc(c.nome)}</span><span class="val forte ${v.val < 0 ? 'neg' : ''}">${money(v.val)}</span></button>`; }).join('');
   const tfs = data.transf.filter((t) => (t.date || '').slice(0, 7) === k).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id - a.id);
-  const nomeTf = (t) => (t.aj ? `Ajuste em ${contaNome(t.para || t.de)}` : `${contaNome(t.de) || 'Fora do app'} para ${contaNome(t.para) || 'fora do app'}`);
   return `<div class="duo"><div><span>Hoje</span><b class="${r.contas < 0 ? 'neg' : ''}">${money(r.contas)}</b></div><button data-act="proj-ver"><span>Em ${fmtDateShort(ate)}${icon('chev-r', 'i-sm')}</span><b class="${p.final < 0 ? 'neg' : ''}">${money(p.final)}</b></button></div>
     <div style="margin-top:14px">${linhas}</div>
     <div class="toolbar"><button class="btn btn-secondary btn-sm" data-act="conta-new">Nova conta</button><button class="btn btn-secondary btn-sm" data-act="transfer">Transferir</button></div>
-    ${tfs.length ? `<details class="mais section" data-lembrar="transf" ${ui.transfAberta ? 'open' : ''}><summary>Transferências de ${esc(monthName(k).toLowerCase())}${icon('chev-d')}</summary>${tfs.map((t) => `<button class="linha" data-act="tf-edit" data-id="${t.id}"><span class="nome">${esc(nomeTf(t))}<small>${esc([fmtDay(t.date), t.desc].filter(Boolean).join(', '))}</small></span><span class="val">${money(t.val)}</span></button>`).join('')}</details>` : ''}`;
+    ${tfs.length ? `<details class="mais section" data-lembrar="transf" ${ui.transfAberta ? 'open' : ''}><summary>Transferências de ${esc(monthName(k).toLowerCase())}${icon('chev-d')}</summary>${tfs.map((t) => `<button class="linha" data-act="tf-edit" data-id="${t.id}"><span class="nome">${esc(nomeTransf(t))}<small>${esc([fmtDay(t.date), t.desc].filter(Boolean).join(', '))}</small></span><span class="val">${money(t.val)}</span></button>`).join('')}</details>` : ''}`;
 }
 function contaCorpoHTML(c) {
   const v = contaValor(c), ate = projAte(), p = projecao(ate, c);

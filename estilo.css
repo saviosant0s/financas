@@ -924,3 +924,41 @@ table.data td.dim { color: var(--text-3); }
   .sidebar, .topbar, .bottom-nav, .fab, .toasts, .faixa-demo, .abas, .toolbar, .acoes { display: none !important; }
   .shell { display: block; }
 }
+
+/* ─── Histórico por banco, conferência e Arquivo ────────────────────── */
+.corta { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.tarefa .txt small.corta { display: -webkit-box; }
+.lugar .nome small { display: block; font-size: 14px; font-weight: 400; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; }
+.contador b small { display: block; font-size: 13px; font-weight: 400; color: var(--text-3); line-height: 1.1; }
+.linha.passou .nome { color: var(--text-2); }
+.arquivo .tx-toggle { gap: 6px; } .arquivo .tx-toggle .lado { margin-left: 4px; font-weight: 400; color: var(--text-3); }
+.dobro { margin-top: 14px; padding: 14px 16px; border-radius: var(--r-lg); background: var(--surface); }
+.dobro p { font-size: 16px; line-height: 1.4; }
+.hist-pe { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 8px; }
+.historico .chamada { margin: 6px 0 14px; }
+.mais.hist > summary { gap: 12px; min-height: 64px; padding: 10px 0; color: var(--text); }
+.mais.hist > summary .nome { flex: 1; min-width: 0; font-size: 17px; font-weight: 500; line-height: 1.25; }
+.mais.hist > summary .nome small, .mais.hist > summary .val small { display: block; font-size: 14px; font-weight: 400; color: var(--text-3); }
+.mais.hist > summary .val { text-align: right; font-size: 17px; white-space: nowrap; }
+.mais.hist > summary .val b { font-weight: 700; }
+.mais.hist[open] { padding-bottom: 16px; }
+.banco.linha-logo.sem { display: grid; place-items: center; background: var(--surface-2); color: var(--text-2); font-weight: 700; }
+.hist-obs { display: block; width: 100%; text-align: left; font-size: 15px; line-height: 1.4; color: var(--text-2); padding: 2px 0 10px; }
+.hist-tab { background: var(--surface); border-radius: var(--r); overflow: hidden; }
+table.hist-tab { border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+table.hist-tab th { padding: 10px 6px; } table.hist-tab td { padding: 11px 6px; }
+table.hist-tab th:first-child, table.hist-tab td:first-child { padding-left: 12px; position: static; background: none; } table.hist-tab th:last-child, table.hist-tab td:last-child { padding-right: 12px; }
+table.hist-tab tbody tr[data-act] { cursor: pointer; }
+table.hist-tab tbody tr[data-act]:hover td:first-child { text-decoration: underline; text-underline-offset: 3px; }
+table.hist-tab tr.com-nota td { padding-bottom: 2px; }
+table.hist-tab tr.nota td { border-top: 0; padding: 0 12px 11px; max-width: none; white-space: normal; text-align: left; font-size: 14px; font-weight: 400; line-height: 1.35; color: var(--text-3); }
+table.hist-tab tr.nota b { font-weight: 500; }
+table.hist-tab .dim { color: var(--text-3); font-size: 14px; }
+.rev { padding: 18px 0; border-top: 1px solid var(--border); }
+.rev:first-of-type { border-top: 0; }
+.rev-cab { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; } .rev-cab h3 { font-size: 19px; font-weight: 700; }
+.rev-aviso { margin: 10px 0; padding: 12px 14px; border-radius: var(--r); background: var(--warn-soft, var(--surface)); font-size: 15px; line-height: 1.4; }
+.rev-ok { margin-top: 10px; font-size: 15px; color: var(--text-2); }
+.rev-texto { font-size: 15px; line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; white-space: pre-line; margin-bottom: 10px; }
+.rev-texto.inteiro { font-size: 17px; color: var(--text); }
+.rev .btn-block { margin-top: 14px; }

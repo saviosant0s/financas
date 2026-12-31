@@ -65,7 +65,7 @@ const PASSOS = [
   { id: 'fatura', txt: 'Traga a fatura do cartão', act: 'fatura', ok: () => false },
   { id: 'tarefa', txt: 'Ponha uma tarefa na agenda', act: 'agenda-tarefa', rotina: true, ok: () => data.tarefas.length > 0 },
   { id: 'habito', txt: 'Escolha um hábito', act: 'go-habitos', rotina: true, ok: () => data.habitos.length > 0 },
-  { id: 'meta', txt: 'Crie uma meta para juntar', act: 'add-goal', ok: () => data.objetivos.length > 0 }
+  { id: 'meta', txt: 'Faça um cofrinho para juntar', act: 'cofre-novo', ok: () => data.objetivos.length > 0 || cofrinhos().length > 0 }
 ];
 function marcarPasso(id) { if (!data.guia.passos.includes(id)) data.guia.passos.push(id); }
 function passoHTML() {
@@ -231,8 +231,8 @@ const COMO = [
   ['Comprar parcelado', 'coins', 'cartoes', { sel: '[data-act="compra-nova"], .empty', t: 'Compra parcelada', p: 'Escolha o cartão e toque em Parcelado. As parcelas vão para as próximas faturas.' }],
   ['Marcar uma conta como paga', 'check', 'todomes', { sel: '#content .tarefa, .empty', t: 'Todo mês', p: 'Pagou, marque o quadradinho. O gasto entra sozinho.' }],
   ['Saber quanto sobra no mês que vem', 'calendar', 'proximo', { sel: '.sobra, .empty', t: 'Mês que vem', p: 'O que entra menos as faturas e as contas de todo mês.' }],
-  ['Guardar em um cofrinho', 'coins', 'goals', { sel: '.cofres, .empty', t: 'Cofrinhos', p: 'Só nome e saldo. Toque em Guardar quando separar o dinheiro.' }],
-  ['Juntar para uma meta', 'target', 'goals', { sel: '.meta, [data-act="add-goal"]', t: 'Metas', p: 'Diga quanto custa e até quando. Toque em Guardar quando separar o dinheiro.' }],
+  ['Guardar em um cofrinho', 'coins', 'goals', { sel: '.cofres, .empty', t: 'Cofrinhos', p: 'Toque em Guardar quando separar o dinheiro. Se quiser, diga quanto quer juntar e até quando.' }],
+  ['Ver o que cada banco movimentou', 'bank', 'reports', { sel: '.historico', t: 'Histórico por banco', p: 'Anote o que entrou, saiu e o saldo de cada mês, ou cole um texto.' }],
   ['Pôr uma tarefa', 'tarefas', 'home', { sel: '.ag-nova', t: 'Nova tarefa', p: 'Escolha o dia na agenda e escreva aqui.' }, true],
   ['Marcar um hábito', 'tijolos', 'habitos', { sel: '.habito, .empty', t: 'Hábitos', p: 'Fez no dia, toque no bloco e ele enche.' }, true]
 ];

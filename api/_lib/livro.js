@@ -25,6 +25,12 @@ function lerMes(v, padrao = currentKey(), nome = 'mes') {
   return String(v);
 }
 const lerTexto = (v, max = 80) => (v == null ? '' : str(String(v)).slice(0, max));
+/** Texto com limite de verdade: passou, recusa em vez de cortar. Número vai no campo dele, não no meio do texto. */
+function lerCurto(v, nome, max) {
+  const s = v == null ? '' : str(String(v)).replace(/\s+/g, ' ');
+  if (s.length > max) recusar(400, `"${nome}" vai até ${max} letras. O que for número tem campo próprio.`);
+  return s;
+}
 /** Acha pelo id ou pelo nome. No endereço, o "+" de "Tesouro IPCA+ 2032" pode chegar como espaço: por último, só letras e números. */
 function achar(ref, lista, oque) {
   const r = lerTexto(ref, 80), so = (s) => norm(s).replace(/[^a-z0-9]/g, '');
@@ -76,6 +82,17 @@ function recParaFora(r, k = currentKey()) {
   return { id: r.id, tipo: r.kind === 'in' ? 'entrada' : 'saida', nome: r.desc, valor: r.val, categoria: r.cat || null, conta: nomeConta(r.conta), dia: r.dia, diaUtil: !!r.util, ateODia: r.ate || null, desde: r.ini, fim: r.fim || null, noMes: o ? { mes: k, data: o.date, feito: !!o.real, pulado: !!o.pulo } : null };
 }
 
+const REPETE = { semana: 'semana', mes: 'mes' };
+const tarefaParaFora = (t) => ({ id: String(t.id), titulo: t.txt, descricao: t.nota || null, data: t.data || null, area: t.area || null, repete: t.rep || null, feitaEm: t.feita || null });
+const mesHist = (h) => ({ [h.k.length === 4 ? 'ano' : 'mes']: h.k, entrou: h.entrou, saiu: h.saiu, saldo: h.saldo, observacao: h.obs || null });
+const bancoHistParaFora = (b) => ({ banco: b.nome, cartao: b.cartao, entrou: b.entrou, saiu: b.saiu, ultimoSaldo: b.ultimo ? b.ultimo.saldo : null, ultimoSaldoEm: b.ultimo ? b.ultimo.k : null, observacao: b.ano && b.ano.obs ? b.ano.obs : null, meses: (b.meses.length ? b.meses : b.ano ? [b.ano] : []).map(mesHist) });
+/** O banco pelo nome, com o jeito de escrever do app, ou um banco que não está na lista dele. */
+function lerBanco(v) {
+  const n = lerCurto(v, 'banco', 40), b = n && bancoPeloNome(norm(n));
+  if (!n) recusar(400, 'Mande "banco".');
+  return b ? { banco: b, nome: BANCOS[b].nome } : { banco: '', nome: n };
+}
+
 /* ─── Leitura ──────────────────────────────────────────────────────── */
 const LER = {
   contas: ([ref], q) => {
@@ -116,6 +133,12 @@ const LER = {
     const k = lerMes(q.mes), s = stats(k);
     return { mes: k, entrou: s.renda, saiu: s.spent, movimentos: allTx(k).map((t) => ({ id: `g${t.id}`, tipo: 'saida', data: t.date || null, nome: nomeTx(t), valor: t.val, categoria: t.cat, conta: nomeConta(t.conta), parcela: t.parc || null }))
       .concat(incomes(k).map((e) => ({ id: `e${e.id}`, tipo: 'entrada', data: e.date || null, nome: e.desc, valor: e.val, categoria: e.cat || null, conta: nomeConta(e.conta), parcela: null }))).sort((a, b) => (b.data || '').localeCompare(a.data || '')) };
+  },
+  tarefas: (_, q) => ({ tarefas: data.tarefas.filter((t) => (q.feitas === '1' ? t.feita : !t.feita)).sort((a, b) => (q.feitas === '1' ? b.feita.localeCompare(a.feita) || b.id - a.id : ordemTarefa(a, b))).slice(0, clamp(Math.round(+q.limite || 200), 1, 1000)).map(tarefaParaFora) }),
+  historico: (_, q) => {
+    const ano = q.ano == null || q.ano === '' ? currentKey().slice(0, 4) : String(q.ano), so = q.banco ? lerBanco(q.banco) : null;
+    if (!/^20\d\d$/.test(ano)) recusar(400, '"ano" precisa ser um ano, no formato AAAA.');
+    return { ano, bancos: bancosDoAno(ano).filter((b) => !so || norm(b.nome) === norm(so.nome) || (so.banco && b.banco === so.banco)).map(bancoHistParaFora) };
   },
   categorias: () => ({ categorias: knownCategories().map((c) => ({ nome: c.name, tipo: ({ N: 'necessidade', D: 'desejo', P: 'futuro', T: 'transferencia', E: 'emprestimo' })[c.tipo] || null })) })
 };
@@ -211,16 +234,46 @@ const ESCREVER = {
   }
 };
 
+/** Tarefa é uma coisa para fazer. Histórico de banco e parágrafo são recusados, com o lugar certo no recado. */
+ESCREVER.tarefas = ([id, acao], b) => {
+  if (id != null) {
+    if (acao !== 'feita') recusar(404, 'Este endereço não existe.');
+    const t = data.tarefas.find((x) => String(x.id) === id);
+    if (!t) recusar(404, `Não achei a tarefa "${lerTexto(id, 40)}".`);
+    if (!t.feita) marcarFeita(t);
+    const prox = t.prox && data.tarefas.find((x) => x.id === t.prox);
+    return { ...tarefaParaFora(t), proxima: prox ? tarefaParaFora(prox) : null };
+  }
+  if (typeof b.titulo === 'string' && ehHist(b.titulo)) recusar(400, 'Isto é histórico de banco, não tarefa. Use POST /historico, um pedido por mês, com os valores em campos.');
+  const titulo = lerCurto(b.titulo, 'titulo', TITULO_MAX), nota = lerCurto(b.descricao, 'descricao', NOTA_MAX), nome = lerCurto(b.area, 'area', 40), dia = lerDia(b.data, 'data', ''), rep = b.repete == null || b.repete === '' ? '' : REPETE[b.repete];
+  if (!titulo) recusar(400, 'Mande "titulo".');
+  if (rep === undefined) recusar(400, '"repete" precisa ser "semana" ou "mes".');
+  const area = nome && areas().find((a) => norm(a) === norm(nome));
+  if (nome && !area) recusar(400, `Não há a área "${nome}". As suas são: ${areas().join(', ')}.`);
+  return tarefaParaFora(criarTarefa(titulo, { nota, area: area || '', data: dia || (rep ? todayISO() : ''), rep }));
+};
+/** O que entrou, saiu e o saldo de um banco em um mês. Mandar de novo o mesmo mês troca só o que veio. */
+ESCREVER.historico = ([], b) => {
+  const onde = lerBanco(b.banco), k = String(b.mes == null || b.mes === '' ? (b.ano == null ? '' : b.ano) : b.mes), v = {};
+  if (!isKey(k) && !/^20\d\d$/.test(k)) recusar(400, 'Mande "mes", no formato AAAA-MM, ou "ano", no formato AAAA.');
+  ['entrou', 'saiu'].forEach((c) => { if (b[c] != null && b[c] !== '') v[c] = lerValor(b[c], c, true); });
+  if (b.saldo != null && b.saldo !== '') { v.saldo = typeof b.saldo === 'number' ? round2(b.saldo) : parseMoney(b.saldo); if (!isFinite(v.saldo) || Math.abs(v.saldo) > 1e9) recusar(400, '"saldo" precisa ser um número, em reais.'); }
+  const obs = lerCurto(b.observacao, 'observacao', 140);
+  if (!Object.keys(v).length && !obs) recusar(400, 'Mande "entrou", "saiu", "saldo" ou "observacao".');
+  const h = gravarHist({ ...onde, k, ...v, obs, cartao: b.cartao === true }), l = bancosDoAno(k.slice(0, 4)).find((x) => x.meses.includes(h) || x.ano === h), i = l.meses.indexOf(h), furo = i > 0 ? furoHist(h, l.meses[i - 1]) : 0;
+  return { banco: l.nome, cartao: l.cartao, ...mesHist(h), naoBate: furo || null };
+};
+
 /* ─── Porta de entrada ─────────────────────────────────────────────── */
 function atender(entrada) {
   const { metodo, rota, q, corpo, campos, precos } = JSON.parse(entrada), [nome, ...resto] = rota, mapa = metodo === 'GET' ? LER : ESCREVER;
   try {
-    if (!Object.prototype.hasOwnProperty.call(mapa, nome) || nome === 'guardado' || resto.length > (metodo === 'GET' ? 1 : 2) || (resto.length && metodo === 'GET' && !['contas', 'cartoes', 'cofrinhos', 'investimentos'].includes(nome)) || (resto.length !== 2 && ['cofrinhos', 'investimentos', 'contas', 'cartoes'].includes(nome) && metodo !== 'GET')) recusar(404, 'Este endereço não existe. Veja o API.md.');
+    if (!Object.prototype.hasOwnProperty.call(mapa, nome) || nome === 'guardado' || resto.length > (metodo === 'GET' ? 1 : 2) || (metodo !== 'GET' && resto.length && !['contas', 'cartoes', 'cofrinhos', 'investimentos', 'tarefas'].includes(nome)) || (nome === 'tarefas' && resto.length === 1) || (resto.length && metodo === 'GET' && !['contas', 'cartoes', 'cofrinhos', 'investimentos'].includes(nome)) || (resto.length !== 2 && ['cofrinhos', 'investimentos', 'contas', 'cartoes'].includes(nome) && metodo !== 'GET')) recusar(404, 'Este endereço não existe. Veja o API.md.');
     const raw = fromFS(campos);
     if (isLegacy(raw)) recusar(409, 'Abra o app uma vez para atualizar os seus dados.');
     // Um aparelho com a versão antiga pode ter gravado sem os campos novos: marca como incompleta e deixa o app devolver
     const esq = num((raw.meta || {}).esq);
-    data = deserialize(esq < ESQ ? devolverNovos(raw, null, { 2: esq < 2, 3: true }) : raw);
+    data = deserialize(esq < ESQ ? devolverNovos(raw, null, { 2: esq < 2, 3: esq < 3, 4: true }) : raw);
     fbUser = { uid: 'api' };
     // Preço do Tesouro de hoje, se já saiu depois da última vez que o app abriu
     (precos || []).forEach((p) => data.contas.forEach((c) => { if (ehTesouro(c) && c.inv.titulo === p.titulo && c.inv.venc === p.venc && p.em > (c.inv.puEm || '')) Object.assign(c.inv, { pu: p.venda, puEm: p.em, taxa: p.taxa }); }));

@@ -201,7 +201,7 @@ addEventListener('error', function (e) {
    Marca e cores: marcas.js · visual: estilo.css · tela Hoje e agenda:
    hoje.js · onde gastei, plano e fatura em PDF: dinheiro.js · cartões,
    faturas e parcelas: cartoes.js e bancos.js · todo mês, mês que vem e cofrinhos:
-   previsto.js · tarefas e hábitos: rotina.js · primeiros passos: comeco.js
+   previsto.js · histórico por banco: historico.js · tarefas e hábitos: rotina.js · primeiros passos: comeco.js
    Seções: constantes · utilitários · dados/migração · cálculos ·
            armazenamento/sincronização · autenticação · views · modais ·
            importação · eventos · inicialização
@@ -230,7 +230,6 @@ const TIPOS = {
 };
 const CONTA_TIPOS = { conta: 'Conta', cartao: 'Cartão de crédito', invest: 'Cofrinho ou investimento' };
 const INCOME_CATS = ['Salário', 'Freela', 'Reembolso', 'Rendimentos', 'Vendas', 'Presente', 'Outros'];
-const BANCO_DEFAULTS = ['Nubank', 'Inter', 'Itaú', 'Bradesco', 'Banco do Brasil', 'Caixa', 'C6', 'PicPay', 'Santander', 'Mercado Pago'];
 const GOAL_STATUS = { 'Nao comprado': 'Juntando', 'Parcelado': 'Parcelado', 'Comprado': 'Concluído' };
 const PRIO_LABEL = { Alta: 'Alta', Media: 'Média', Baixa: 'Baixa' };
 
@@ -365,6 +364,9 @@ function parseDateLoose(s, fallbackYear) {
     lançamento: fat (fatura escolhida à mão ou da parcela), compra (id da compra parcelada), rec (id da conta de todo mês)
     transferência: fat (fatura que foi paga), cof (depósito ou retirada de cofrinho que mexe na sobra)
     meta.compras: compras parceladas · meta.recorrentes: o que entra e sai todo mês
+  Desde o nível 4 (historico.js e rotina.js):
+    meta.historico: o que cada banco movimentou em um mês antes do app · meta.arquivo: textos guardados que não são tarefa
+    tarefa: nota (descrição curta)
   Fatura é sempre o mês em que ela vence. O que ainda vai vir é calculado, nunca gravado nos meses.
   O modelo antigo (v2) usava chaves JAN..DEZ sem ano — é migrado automaticamente.
 */
@@ -374,10 +376,10 @@ const newId = () => seq++;
 
 function emptyData() {
   return { v: 3, updatedAt: 0, db: {}, objetivos: [], rendas: {}, periodos: {}, rulePcts: { ...DEFAULT_RULE }, conexoes: [], contas: [], regras: [], transf: [], pendentes: [], ignorados: [], planejados: [], compras: [], recorrentes: [], incompleta: false,
-    diario: [], combinados: {}, tarefas: [], areas: null, habitos: [], prefs: { autoImport: true, autoPlan: true, rotina: true, regra: true, marca: '', visual: '' }, guia: { visto: false, novo: false, passos: [] } };
+    diario: [], combinados: {}, tarefas: [], historico: [], arquivo: [], areas: null, habitos: [], prefs: { autoImport: true, autoPlan: true, rotina: true, regra: true, marca: '', visual: '' }, guia: { visto: false, novo: false, passos: [] } };
 }
 function hasAnyData(d) {
-  return Object.values(d.db).some((l) => l.length) || d.objetivos.length || Object.values(d.rendas).some((l) => l.length) || d.tarefas.length || d.habitos.length || d.compras.length || d.recorrentes.length;
+  return Object.values(d.db).some((l) => l.length) || d.objetivos.length || Object.values(d.rendas).some((l) => l.length) || d.tarefas.length || d.habitos.length || d.compras.length || d.recorrentes.length || d.historico.length || d.arquivo.length;
 }
 const ehDia = (v) => num(v) >= 1 && num(v) <= 31;
 const isLegacy = (raw) => !raw || !raw.v || raw.v < 3;
@@ -566,16 +568,31 @@ function normalizeData(d) {
     const list = (Array.isArray(arr) ? arr : []).filter((c) => c && str(c.cat) && num(c.para) >= 0).map((c) => ({ cat: str(c.cat), de: round2(num(c.de)), para: round2(num(c.para)), ...(c.antes === undefined ? {} : { antes: c.antes === null ? null : round2(num(c.antes)) }) }));
     if (isKey(k) && list.length) out.combinados[k] = list;
   });
-  // Tarefas: { id, txt, area, data: dia ou '', feita: dia em que foi feita ou '', rep: '' | 'semana' | 'mes' }
+  // Tarefas: { id, txt, nota: descrição curta, area, data: dia ou '', feita: dia em que foi feita ou '', rep: '' | 'semana' | 'mes' }
   const usedTk = new Set();
   const tarefas = (Array.isArray(d.tarefas) ? d.tarefas : []).filter((t) => t && str(t.txt)).map((t) => {
     const o = { id: see(t.id), txt: str(t.txt).slice(0, 200), area: str(t.area), data: isISO(t.data) ? t.data : '', feita: isISO(t.feita) ? t.feita : '', rep: ['semana', 'mes'].includes(t.rep) ? t.rep : '' };
+    if (str(t.nota)) o.nota = str(t.nota).slice(0, 200);
     if (o.rep === 'mes' && num(t.dia) >= 1 && num(t.dia) <= 31) o.dia = Math.round(num(t.dia));   // dia 31 continua 31 depois de fevereiro
     if (o.feita && num(t.prox)) o.prox = num(t.prox);                                             // a cópia que nasceu quando esta foi concluída
     if (!o.id || usedTk.has(o.id)) fixIds.push(o); else usedTk.add(o.id);
     return o;
   });
-  out.tarefas = tarefas.filter((t) => !t.feita).concat(tarefas.filter((t) => t.feita).sort((a, b) => a.feita.localeCompare(b.feita)).slice(-300));
+  out.tarefas = tarefas.filter((t) => !t.feita).concat(tarefas.filter((t) => t.feita).sort((a, b) => a.feita.localeCompare(b.feita)).slice(-FEITAS_MAX));
+  // Histórico por banco: { id, banco (lista em bancos.js) ou nome, cartao: true se for do cartão, k: 'AAAA-MM' ou 'AAAA' (o ano todo), entrou, saiu, saldo: null = não informado, obs, orig: textos de onde veio }
+  const valorOuNada = (v) => (v == null || v === '' || !isFinite(+v) ? null : round2(+v)), usedHi = new Set();
+  out.historico = (Array.isArray(d.historico) ? d.historico : []).filter((h) => h && (isKey(h.k) || /^20\d\d$/.test(h.k)) && (BANCOS[h.banco] || str(h.nome))).map((h) => {
+    const o = { id: '', banco: BANCOS[h.banco] ? h.banco : '', nome: BANCOS[h.banco] ? BANCOS[h.banco].nome : str(h.nome).slice(0, 40), k: h.k, entrou: valorOuNada(h.entrou), saiu: valorOuNada(h.saiu), saldo: valorOuNada(h.saldo) };
+    if (h.cartao) o.cartao = true;
+    o.id = idHist(o);
+    if (str(h.obs)) o.obs = str(h.obs).slice(0, 140);
+    const orig = (Array.isArray(h.orig) ? h.orig : []).map(str).filter(Boolean).slice(0, 20);
+    if (orig.length) o.orig = orig;
+    return o;
+  }).filter((o) => !usedHi.has(o.id) && usedHi.add(o.id)).sort((a, b) => a.id.localeCompare(b.id));
+  // Arquivo: textos guardados que não são tarefa: { id, txt, em: dia em que foi para lá }
+  const usedAr = new Set();
+  out.arquivo = (Array.isArray(d.arquivo) ? d.arquivo : []).filter((a) => a && str(a.id) && str(a.txt)).map((a) => ({ id: str(a.id), txt: str(a.txt).slice(0, 4000), em: isISO(a.em) ? a.em : '' })).filter((a) => !usedAr.has(a.id) && usedAr.add(a.id)).slice(-500);
   out.areas = Array.isArray(d.areas) ? [...new Set(d.areas.map(str).filter(Boolean))].slice(0, 20) : null;   // null = as da marca
   // Hábitos: { id, nome, vezes: dias por semana, alvo: quantas vezes no dia, un, auto: 'gastos' | '', log: { dia: n } }
   const usedHb = new Set();
@@ -624,19 +641,24 @@ function migrateLegacy(raw) {
   }));
   return normalizeData(d);
 }
-/** Versão dos campos: 3 = cofrinho com histórico, investimento e meta; 2 = só cartões e parcelas; sem número = antes disso. 1 e 2.5 = pode faltar algo que outro aparelho ainda tem. */
-const ESQ = 3;
+/** Versão dos campos: 4 = histórico por banco e arquivo; 3 = cofrinho com histórico, investimento e meta; 2 = só cartões e parcelas; sem número = antes disso. 1, 2.5 e 3.5 = pode faltar algo que outro aparelho ainda tem. */
+const ESQ = 4;
+/** Quantas tarefas feitas ficam guardadas. */
+const FEITAS_MAX = 1000;
+/** Um registro por banco e mês: o número sai deles, então dois aparelhos que anotam o mesmo mês mexem no mesmo registro. */
+const idHist = (h) => `h:${h.banco || norm(h.nome).replace(/[^a-z0-9]+/g, '-')}${h.cartao ? '-cartao' : ''}:${h.k}`;
+/* No histórico, valor que ninguém informou não vai: assim dois aparelhos completam o mesmo mês sem um apagar o do outro. */
 function serialize(d = data) {
   return {
     v: 3, updatedAt: d.updatedAt, db: d.db, objetivos: d.objetivos,
-    meta: { rendas: d.rendas, periodos: d.periodos, rulePcts: d.rulePcts, conexoes: d.conexoes, contas: d.contas, regras: d.regras, transf: d.transf, pendentes: d.pendentes, ignorados: d.ignorados, planejados: d.planejados, prefs: d.prefs, diario: d.diario, combinados: d.combinados, tarefas: d.tarefas, areas: d.areas, habitos: d.habitos, guia: d.guia, compras: d.compras, recorrentes: d.recorrentes, esq: d.incompleta || ESQ }
+    meta: { rendas: d.rendas, periodos: d.periodos, rulePcts: d.rulePcts, conexoes: d.conexoes, contas: d.contas, regras: d.regras, transf: d.transf, pendentes: d.pendentes, ignorados: d.ignorados, planejados: d.planejados, prefs: d.prefs, diario: d.diario, combinados: d.combinados, tarefas: d.tarefas, historico: d.historico.map((h) => Object.fromEntries(Object.entries(h).filter(([, v]) => v !== null))), arquivo: d.arquivo, areas: d.areas, habitos: d.habitos, guia: d.guia, compras: d.compras, recorrentes: d.recorrentes, esq: d.incompleta || ESQ }
   };
 }
 function deserialize(raw) {
   if (!raw) return null;
   if (isLegacy(raw)) return migrateLegacy(raw);
   const meta = raw.meta || {};
-  return normalizeData({ updatedAt: raw.updatedAt, db: raw.db, objetivos: raw.objetivos, rendas: meta.rendas, periodos: meta.periodos, rulePcts: meta.rulePcts, conexoes: meta.conexoes, contas: meta.contas, regras: meta.regras, transf: meta.transf, pendentes: meta.pendentes, ignorados: meta.ignorados, planejados: meta.planejados, prefs: meta.prefs, diario: meta.diario, combinados: meta.combinados, tarefas: meta.tarefas, areas: meta.areas, habitos: meta.habitos, guia: meta.guia, compras: meta.compras, recorrentes: meta.recorrentes, incompleta: [1, 2.5].includes(num(meta.esq)) ? num(meta.esq) : false });
+  return normalizeData({ updatedAt: raw.updatedAt, db: raw.db, objetivos: raw.objetivos, rendas: meta.rendas, periodos: meta.periodos, rulePcts: meta.rulePcts, conexoes: meta.conexoes, contas: meta.contas, regras: meta.regras, transf: meta.transf, pendentes: meta.pendentes, ignorados: meta.ignorados, planejados: meta.planejados, prefs: meta.prefs, diario: meta.diario, combinados: meta.combinados, tarefas: meta.tarefas, historico: meta.historico, arquivo: meta.arquivo, areas: meta.areas, habitos: meta.habitos, guia: meta.guia, compras: meta.compras, recorrentes: meta.recorrentes, incompleta: [1, 2.5, 3.5].includes(num(meta.esq)) ? num(meta.esq) : false });
 }
 
 /* ─── Consultas e cálculos ─────────────────────────────────────────── */
@@ -689,7 +711,7 @@ function allTx(k) {
 }
 /** Último mês (antes de k) que tem categorias. */
 function findSourceMonth(k) {
-  for (let i = 1; i <= 36; i++) { const s = shiftKey(k, -i); if (cats(s).length) return s; }
+  for (let i = 1; i <= 36; i++) { const s = shiftKey(k, -i); if (cats(s).length && !(s > currentKey() && mesSemPlano(s))) return s; }
   return null;
 }
 function lastIncomeMonth(k) {
@@ -707,13 +729,8 @@ function knownCategories() {
   }));
   return [...map.values()].sort((a, b) => b.count - a.count);
 }
-function knownBanks() {
-  const used = new Map();
-  Object.values(data.db).forEach((rows) => rows.forEach((r) => { if (r.banco) used.set(norm(r.banco), r.banco); }));
-  const list = [...used.values()];
-  BANCO_DEFAULTS.forEach((b) => { if (!used.has(norm(b))) list.push(b); });
-  return list.slice(0, 10);
-}
+/** Lançamentos do banco que a pessoa descartou (a lista também guarda as contas que ela disse que não são repetidas). */
+const descartados = () => data.ignorados.filter((x) => !x.startsWith('dobro:'));
 
 /* Contas bancárias */
 const contaById = (id) => (id ? data.contas.find((c) => c.id === id) : null);
@@ -981,7 +998,7 @@ async function cloudPut(payload, { doc = 'financas', cond, keepalive = false } =
 /* ─── Sincronização ────────────────────────────────────────────────── */
 /* A conta inteira é um documento só na nuvem. Para um aparelho não apagar o que o outro anotou, cada envio
    diz qual versão ele conhece. Se a nuvem mudou nesse meio-tempo, as duas partes são juntadas e aí sim vão. */
-const BASE_KEY = 'fin-nuvem', ENVIOS_KEY = 'fin-envios', COPIAS = { 2: ['fin-copia-cartoes', 'financas_antes_dos_cartoes'], 3: ['fin-copia-cofrinhos', 'financas_antes_dos_cofrinhos'] };
+const BASE_KEY = 'fin-nuvem', ENVIOS_KEY = 'fin-envios', COPIAS = { 2: ['fin-copia-cartoes', 'financas_antes_dos_cartoes'], 3: ['fin-copia-cofrinhos', 'financas_antes_dos_cofrinhos'], 4: ['fin-copia-historico', 'financas_antes_do_historico'] };
 let pushTimer = null, pushing = false, pendingPush = false, lastPull = 0, semConexao = false;
 /** lida: já li a nuvem nesta visita. versao: '' = não existe ainda. base: como ela estava. envios: horários ainda sem resposta. */
 const nuvemNova = () => ({ lida: false, versao: null, base: null, envios: [] });
@@ -1039,8 +1056,8 @@ async function acertarComNuvem() {
   let falta = {};
   if (r.legado) await backupLegacyCloud(doc.raw);
   else if (antiga) {
-    const [c2, c3] = await Promise.all([esq || guardarCopia(doc.raw, 2), esq === 2.5 || guardarCopia(doc.raw, 3)]);
-    falta = { 2: esq < 2 && !!c2, 3: !!c3 };                  // a cópia já existia: a conta já tinha passado para os campos novos
+    const [c2, c3, c4] = await Promise.all([esq || guardarCopia(doc.raw, 2), esq >= 2.5 || guardarCopia(doc.raw, 3), guardarCopia(doc.raw, 4)]);
+    falta = { 2: esq < 2 && !!c2, 3: esq < 3 && !!c3, 4: esq === 3.5 || !!c4 };      // a cópia já existia: a conta já tinha passado para os campos novos
   }
   if (n !== nuvem) throw new Error('A conta mudou');
   n.lida = true; n.versao = doc ? doc.versao : '';
@@ -1169,21 +1186,25 @@ function juntarContas(antes, meu, seu) {
 function devolverNovos(raw, base, falta = {}) {
   const b = base && base.updatedAt !== -1 && base.meta, r = JSON.parse(JSON.stringify(raw)), m = r.meta || (r.meta = {});
   const era = num(m.esq), sei = b ? num(b.esq) : 0;                // até onde a nuvem e este aparelho conhecem
-  m.esq = falta[2] && sei < 2 ? 1 : falta[3] && sei < 3 ? 2.5 : ESQ;
-  const nivel2 = era < 2 && (sei >= 2 || (sei === 1 && !era)), nivel3 = era < 3 && (sei === 3 || (sei === 2.5 && era < 2.5));
-  if (!nivel2 && !nivel3) return r;
+  m.esq = falta[2] && sei < 2 ? 1 : falta[3] && sei < 3 ? 2.5 : falta[4] && sei < 4 ? 3.5 : ESQ;
+  const nivel2 = era < 2 && (sei >= 2 || (sei === 1 && !era)), nivel3 = era < 3 && (sei >= 3 || (sei === 2.5 && era < 2.5));
+  // Quem conhece o histórico grava a lista até vazia. Sem ela, quem gravou foi uma versão anterior
+  const nivel4 = !!b && ((era < 4 && sei >= 4) || (!m.historico && !!b.historico));
+  if (!nivel2 && !nivel3 && !nivel4) return r;
   const lista = (l) => (Array.isArray(l) ? l.filter(ehObj) : []);
   const passa = (l, antes, campos, soIgual) => {
     const A = new Map(lista(antes).map((x) => [x.id, x]));
     lista(l).forEach((x) => { const a = A.get(x.id); if (a && (a.val === undefined || a.val === x.val || (!soIgual && a.desc === x.desc))) campos.forEach((c) => { if (a[c] !== undefined && x[c] === undefined) x[c] = a[c]; }); });
   };
+  const voltam = (campos) => campos.forEach((c) => { const tem = new Set(lista(m[c]).map((x) => x.id)); m[c] = lista(m[c]).concat(lista(b[c]).filter((x) => !tem.has(x.id))); });
+  if (nivel4) { voltam(['historico', 'arquivo']); passa(m.tarefas, b.tarefas, ['nota']); }
   if (nivel3) {
     passa(m.contas, b.contas, ['meta', 'iniEm', 'iniDesc', 'inv', 'valores', 'debita']);
     passa(m.transf, b.transf, ['aj']);
     passa(m.transf, b.transf, ['qe', 'qs', 'qa'], true);            // mudou o valor na versão antiga: a quantidade de títulos é outra
   }
   if (!nivel2) return r;
-  ['compras', 'recorrentes'].forEach((c) => { const tem = new Set(lista(m[c]).map((x) => x.id)); m[c] = lista(m[c]).concat(lista(b[c]).filter((x) => !tem.has(x.id))); });
+  voltam(['compras', 'recorrentes']);
   passa(m.contas, b.contas, ['limite', 'fecha', 'vence', 'desde', 'ajustes', 'banco', 'cor']);
   passa(m.transf, b.transf, ['fat', 'cof']);
   Object.keys(m.rendas || {}).forEach((k) => passa(m.rendas[k], (b.rendas || {})[k], ['rec']));
@@ -1563,7 +1584,7 @@ function filteredCats(k) {
 function catListHTML(k) {
   const list = filteredCats(k);
   if (!list.length) return ui.search ? '<p class="hint" style="padding:16px 0">Nada encontrado.</p>' : '';
-  const linha = (c) => limiteHTML({ nome: c.cat, foi: txTotal(c), max: c.plan, act: `data-act="cat-tx" data-id="${c.id}"`, bom: c.tipo === 'P' });
+  const linha = (c) => limiteHTML({ nome: c.cat, foi: txTotal(c), max: c.plan, act: `data-act="cat-tx" data-id="${c.id}"`, bom: c.tipo === 'P', nota: combinadoFalado(k, c) });
   if (ui.search) return list.map(linha).join('');
   const grupo = (t, l) => (l.length ? `<section><div class="section-head"><h2 class="section-title">${t}</h2></div>${l.map(linha).join('')}</section>` : '');
   const dia = list.filter((c) => c.tipo !== 'P' && !isNeutral(c.tipo));
@@ -1601,16 +1622,19 @@ function viewTx() {
     ${filtros}${prev.length ? `<details class="previstos" data-lembrar="${vem ? 'prevFut' : 'prev'}" ${aberto ? 'open' : ''}><summary><span>${k < currentKey() ? 'Ficou sem marcar' : 'Previsto'}</span><b>${prev.length}</b>${icon('chev-d')}</summary>${prev.map((p) => p.h).join('')}</details>${feitos ? '<h2 class="section-title realizado">Realizado</h2>' : ''}` : ''}${feitos}`;
 }
 function txListHTML(k) {
-  let list = allTx(k), entrou = incomes(k).map((e) => ({ ...e, date: e.date || '', entrada: true }));
-  if (!list.length && !entrou.length) return `<section class="empty"><h3>Nada anotado em ${esc(monthName(k).toLowerCase())}</h3><div class="actions"><button class="btn btn-primary" data-act="gastei">Anotar um gasto</button><button class="btn btn-secondary" data-act="open-import">Escolher a fatura</button></div></section>`;
-  if (ui.txCat) { list = list.filter((t) => String(t.catId) === String(ui.txCat)); entrou = []; }
+  let list = allTx(k), entrou = incomes(k).map((e) => ({ ...e, date: e.date || '', entrada: true })), passou = data.transf.filter((t) => !t.aj && (t.date || '').slice(0, 7) === k).map((t) => ({ ...t, entrada: true, passou: true }));
+  if (!list.length && !entrou.length && !passou.length) return `<section class="empty"><h3>Nada anotado em ${esc(monthName(k).toLowerCase())}</h3><div class="actions"><button class="btn btn-primary" data-act="gastei">Anotar um gasto</button><button class="btn btn-secondary" data-act="open-import">Escolher a fatura</button></div></section>`;
+  if (ui.txCat) { list = list.filter((t) => String(t.catId) === String(ui.txCat)); entrou = []; passou = []; }
   if (ui.txConta) [list, entrou] = [list, entrou].map((l) => l.filter((t) => (ui.txConta === '__none' ? !contaById(t.conta) : t.conta === ui.txConta)));
+  if (ui.txConta) passou = passou.filter((t) => t.de === ui.txConta || t.para === ui.txConta);
   const q = norm(ui.txSearch);
+  if (q) passou = passou.filter((t) => norm(nomeTransf(t)).includes(q) || norm(t.desc).includes(q) || String(t.val).includes(q.replace(',', '.')));
   if (q) entrou = entrou.filter((e) => norm(e.desc).includes(q) || norm(e.cat).includes(q) || String(e.val).includes(q.replace(',', '.')));
   if (q) list = list.filter((t) => norm(t.desc).includes(q) || norm(nomeTx(t)).includes(q) || norm(t.cat).includes(q) || String(t.val).includes(q.replace(',', '.')));
+  entrou = entrou.concat(passou);
   if (!list.length && !entrou.length) return `<section class="empty"><p>Nada encontrado.</p><div class="actions"><button class="btn btn-secondary" data-act="clear-tx-filters">Limpar a busca</button></div></section>`;
   const total = (l) => money(sum(l.filter((t) => !isNeutral(t.tipo)), (t) => t.val));
-  const linha = (t, o) => (t.entrada ? `<div class="linha" data-act="open-income" role="button" tabindex="0"><span class="nome">${esc(t.desc || 'Entrada')}${t.cat || o ? `<small>${esc(o ? fmtDay(t.date) : t.cat)}</small>` : ''}</span><span class="val pos">+${money(t.val)}</span></div>` : txRowHTML(t, k, { fatura: true, ...o }));
+  const linha = (t, o) => (t.passou ? `<button class="linha passou" data-act="tf-edit" data-id="${t.id}"><span class="nome">${esc(nomeTransf(t))}<small>${esc([o ? fmtDay(t.date) : '', t.desc || 'Transferência'].filter(Boolean).join(', '))}</small></span><span class="val muted">${money(t.val)}</span></button>` : t.entrada ? `<div class="linha" data-act="open-income" role="button" tabindex="0"><span class="nome">${esc(t.desc || 'Entrada')}${t.cat || o ? `<small>${esc(o ? fmtDay(t.date) : t.cat)}</small>` : ''}</span><span class="val pos">+${money(t.val)}</span></div>` : txRowHTML(t, k, { fatura: true, ...o }));
   const head = list.length && (q || ui.txCat || ui.txConta) ? `<div class="list-total"><span>${plural(list.length, 'lançamento', 'lançamentos')}</span><b>${total(list)}</b></div>` : '';
   if (ui.txSort === 'val_desc' || ui.txSort === 'val_asc') {
     list = list.concat(entrou).sort((a, b) => (ui.txSort === 'val_desc' ? b.val - a.val : a.val - b.val));
@@ -1716,7 +1740,7 @@ function viewGoals() {
   if (!all.length && !cofres.length) return `<section class="empty"><h3>Quer guardar dinheiro?</h3><p>Faça um cofrinho para cada coisa. Se quiser, diga quanto quer juntar e até quando.</p><div class="actions"><button class="btn btn-primary" data-act="cofre-novo">Novo cofrinho</button></div></section>`;
   return `${cofres.length ? `<div class="abre"><div class="lbl">Nos cofrinhos</div><div class="num">${money(total)}</div></div>` : ''}
     <section class="cofres"><div class="section-head"><h2 class="section-title">Cofrinhos</h2></div>${cofrinhosHTML()}<button class="link-btn" data-act="cofre-novo">${icon('plus', 'i-sm')}Novo cofrinho</button></section>
-    <section><div class="section-head"><h2 class="section-title">Metas</h2></div>${ativas.map(goalCardHTML).join('')}<button class="link-btn" data-act="add-goal">${icon('plus', 'i-sm')}Nova meta</button></section>
+    ${ativas.length ? `<section><div class="section-head"><h2 class="section-title">Metas</h2></div>${ativas.map(goalCardHTML).join('')}</section>` : ''}
     ${feitas.length ? `<details class="mais section" data-lembrar="metas" ${ui.metasAberta ? 'open' : ''}><summary>Concluídas${icon('chev-d')}</summary>${feitas.map((o) => `<button class="linha" data-act="edit-goal" data-id="${o.id}"><span class="nome">${esc(o.nome)}</span><span class="val">${money(o.total)}</span></button>`).join('')}</details>` : ''}`;
 }
 function goalCardHTML(o) {
@@ -1751,14 +1775,15 @@ function yearStats(y) {
 function viewReports() {
   const y = ui.reportYear || parseKey(ui.month).y, ys = yearStats(y);
   const nav = `<div class="toolbar" style="margin-top:0"><button class="icon-btn" data-act="report-year" data-dir="-1" aria-label="Ano anterior">${icon('chev-l')}</button><b style="font-size:20px;min-width:62px;text-align:center">${y}</b><button class="icon-btn" data-act="report-year" data-dir="1" aria-label="Próximo ano">${icon('chev-r')}</button></div>`;
-  if (!ys.withData.length) return `${nav}<section class="empty"><h3>Nada anotado em ${y}</h3></section>`;
+  if (!ys.withData.length) return `${nav}${bancosDoAno(y).length ? '' : `<section class="empty"><h3>Nada anotado em ${y}</h3></section>`}${historicoHTMLdoAno(y)}`;
   const graf = (t, id) => `<section class="card chart-card"><div class="card-title">${t}</div><div class="chart-box"><canvas id="${id}" role="img" aria-label="${t}"></canvas></div></section>`;
   return `${nav}<div class="duo tres"><div><span>Entrou</span><b>${money(ys.renda)}</b></div><div><span>Saiu</span><b>${money(ys.spent)}</b></div><div><span>${ys.saldo < 0 ? 'Faltou' : 'Sobrou'}</span><b class="${ys.saldo < 0 ? 'neg' : ''}">${money(Math.abs(ys.saldo))}</b></div></div>
     ${isPremium ? `<div class="grid-2" style="margin-top:14px">${graf('Mês a mês', 'chIncome')}${graf('Onde mais foi', 'chCats')}</div>`
       : `<section class="section card locked"><div class="locked-preview" aria-hidden="true">${[40, 65, 52, 80, 45, 70, 90, 60, 75, 55, 85, 68].map((h) => `<i style="height:${h}%"></i>`).join('')}</div><div class="locked-overlay"><div><h3>Gráficos do ano</h3><button class="btn btn-primary" data-act="premium">Ver o Premium</button></div></div></section>`}
     <details class="mais section" data-lembrar="tabMes" ${ui.tabMesAberta ? 'open' : ''}><summary>Tabela dos meses${icon('chev-d')}</summary>${monthlyTableHTML(ys)}</details>
     ${ys.cats.length ? `<details class="mais" style="margin-top:0" data-lembrar="tabCat" ${ui.tabCatAberta ? 'open' : ''}><summary>Tabela das categorias${icon('chev-d')}</summary>${catEvolutionHTML(ys)}</details>` : ''}
-    ${isPremium ? '<button class="link-btn" data-act="export-csv">Baixar a planilha</button>' : ''}`;
+    ${isPremium ? '<button class="link-btn" data-act="export-csv">Baixar a planilha</button>' : ''}
+    ${historicoHTMLdoAno(y)}`;
 }
 function monthlyTableHTML(ys) {
   const linha = (n, s, x = '') => `<tr ${x}><td>${n}</td><td>${money(s.renda)}</td><td>${money(s.spent)}</td><td class="${s.saldo < 0 ? 'neg' : ''}">${moneySigned(s.saldo)}</td></tr>`;
@@ -2161,6 +2186,7 @@ function saveQuick(keepOpen) {
       if (keepOpen) { f.val.value = ''; f.desc.value = ''; f.cat.value = ''; $('[data-pagamento]', f).dataset.modo = ''; pintarPagamento(); updateQuickSuggest(); f.val.focus(); } else closeModal('quick');
       return;
     }
+    if (data.prefs.autoPlan) ensureMonthPlanned(k);
     const { c } = porGasto(k, { desc, val, date, conta, cat: name, tipo: f.tipo.value }, repetir);
     save(); renderAll(); refreshOpenModals();
     const sp = txTotal(c);
@@ -2193,7 +2219,6 @@ function openCatModal(id) {
     <details class="mais"><summary>Mais opções${icon('chev-d')}</summary>
       <div class="field"><span class="label">Tipo</span><input type="hidden" name="tipo" value="${tipo}">
         <div class="seg block" data-seg="tipo" role="group" aria-label="Tipo da categoria" style="display:grid;grid-template-columns:repeat(2,1fr)">${[['N', 'Necessidade'], ['D', 'Desejo'], ['P', 'Guardar'], ['T', 'Transferência'], ['E', 'Empréstimo'], ['', 'Nenhum']].map(([v, l]) => `<button type="button" data-act="seg" data-value="${v}" aria-pressed="${tipo === v}">${l}</button>`).join('')}</div></div>
-      <div class="field"><label for="cBanco">Banco ou cartão</label><input class="input" id="cBanco" name="banco" list="cBancos" maxlength="40" value="${esc(c ? c.banco : '')}" placeholder="Ex.: Nubank"><datalist id="cBancos">${knownBanks().map((b) => `<option value="${esc(b)}"></option>`).join('')}</datalist></div>
       ${edit ? `<label class="switch"><span class="switch-text"><b>Mudar nos próximos meses também</b></span><input type="checkbox" name="propagate"><span class="track"></span></label>` : ''}
     </details>
   </form>`;
@@ -2248,7 +2273,7 @@ function saveCatForm(f) {
     plan = parseMoney(f.plan.value);
     if (isNaN(plan) || plan < 0) return markInvalid(f.plan, 'Limite inválido');
   }
-  const fields = { cat: name, plan, banco: f.banco.value.trim(), tipo: f.tipo.value, fixa: f.fixa.checked };
+  const fields = { cat: name, plan, tipo: f.tipo.value, fixa: f.fixa.checked };
   const dia = Math.round(+f.dia.value || 0), porDia = (c) => { if (fields.fixa && dia >= 1 && dia <= 31) c.dia = dia; else delete c.dia; return c; };
   if (id != null) {
     const c = findCat(k, id);
@@ -2259,12 +2284,12 @@ function saveCatForm(f) {
     if (f.propagate && f.propagate.checked) {
       Object.keys(data.db).filter((x) => x > k).forEach((x) => {
         const o = findCatByName(x, oldName) || findCatByName(x, name);
-        if (o && !(o !== c && cats(x).some((z) => z !== o && norm(z.cat) === norm(name)))) { Object.assign(o, { cat: name, plan, banco: fields.banco, tipo: fields.tipo, fixa: fields.fixa }); porDia(o); n++; }
+        if (o && !(o !== c && cats(x).some((z) => z !== o && norm(z.cat) === norm(name)))) { Object.assign(o, { cat: name, plan, tipo: fields.tipo, fixa: fields.fixa }); porDia(o); n++; }
       });
     }
     toast(n ? `Salvo, e em mais ${plural(n, 'mês', 'meses')}` : 'Salvo');
   } else {
-    catsMut(k).push(porDia({ id: newId(), ...fields, done: false, transactions: [] }));
+    catsMut(k).push(porDia({ id: newId(), banco: '', ...fields, done: false, transactions: [] }));
     toast(`${name} entrou nos limites`);
   }
   save(); closeModal('cat'); renderAll(); refreshOpenModals();
@@ -2642,9 +2667,11 @@ function copyFromMonth(src, mode) {
  * Mês nasce planejado: ao abrir o mês atual (ou o próximo) sem categorias, copia
  * as categorias com limite ou fixas do último mês planejado. Só uma vez por mês,
  * para respeitar quem apagar tudo de propósito. Devolve true se criou algo.
+ * Vale também se o mês só tem gastos soltos: o que já foi anotado fica na categoria dele.
  */
+const mesSemPlano = (k) => !data.planejados.includes(k) && !cats(k).some((c) => c.plan != null || c.fixa);
 function ensureMonthPlanned(k) {
-  if (!isKey(k) || cats(k).length || data.planejados.includes(k)) return false;
+  if (!isKey(k) || !mesSemPlano(k)) return false;
   const cur = currentKey();
   if (k < cur || k > shiftKey(cur, 1)) return false;
   const src = findSourceMonth(k);
@@ -2653,7 +2680,10 @@ function ensureMonthPlanned(k) {
   data.planejados.push(k);
   if (data.planejados.length > 36) data.planejados = data.planejados.slice(-36);
   if (!list.length) return true;
-  list.forEach((c) => catsMut(k).push({ id: newId(), cat: c.cat, plan: c.plan, banco: c.banco, tipo: c.tipo, done: false, fixa: c.fixa, ...(c.dia ? { dia: c.dia } : {}), transactions: [] }));
+  list.forEach((c) => {
+    const ja = findCatByName(k, c.cat), plano = { plan: c.plan, fixa: c.fixa, ...(c.dia ? { dia: c.dia } : {}) };
+    if (ja) Object.assign(ja, plano); else catsMut(k).push({ id: newId(), cat: c.cat, banco: c.banco, tipo: c.tipo, done: false, ...plano, transactions: [] });
+  });
   return true;
 }
 
@@ -2762,7 +2792,7 @@ function autoSettingsHTML() {
     ${chaveHTML('Repetir os limites no mês novo', '', `data-change="pref" data-pref="autoPlan" ${p.autoPlan ? 'checked' : ''}`)}
     <div class="settings-actions">
       ${data.conexoes.length ? '<button type="button" class="btn btn-secondary btn-sm" data-act="auto-sync-now">Buscar no banco agora</button>' : ''}
-      ${data.ignorados.length ? `<button type="button" class="btn btn-ghost btn-sm" data-act="clear-ignored">Mostrar de novo ${plural(data.ignorados.length, 'descartado', 'descartados')}</button>` : ''}
+      ${descartados().length ? `<button type="button" class="btn btn-ghost btn-sm" data-act="clear-ignored">Mostrar de novo ${plural(descartados().length, 'descartado', 'descartados')}</button>` : ''}
     </div>`);
 }
 function saveRegraForm(f) {
@@ -3917,7 +3947,6 @@ const ACTIONS = {
   'rule-preset': (el) => { const f = $('#ruleForm'); const [n, d, p] = el.dataset.v.split(','); f.N.value = n; f.D.value = d; f.P.value = p; updateRuleForm(); },
 
   // metas
-  'add-goal': () => openGoal(null),
   'edit-goal': (el) => openGoal(idOf(el)),
   'delete-goal': (el) => deleteGoal(idOf(el)),
   aporte: (el) => openAporte(idOf(el)),
@@ -3975,7 +4004,7 @@ const ACTIONS = {
   'open-pix': () => { closePopover(); openPix(); },
   'copy-pix': () => { const done = () => toast('Chave Pix copiada!'); if (navigator.clipboard) navigator.clipboard.writeText(marca().pix).then(done, () => toast('Copie manualmente: ' + marca().pix, 'info')); else toast('Copie manualmente: ' + marca().pix, 'info'); },
   feedback: () => { closePopover(); window.open(`https://wa.me/${marca().whatsapp}?text=${encodeURIComponent(`Oi, ${marca().contato}! Tenho um feedback sobre o ${marca().completo}:`)}`, '_blank', 'noopener'); },
-  'clear-ignored': () => { data.ignorados = []; _extIndex = null; save(); reopenSettings(); toast('Os lançamentos descartados voltam a aparecer na próxima busca'); },
+  'clear-ignored': () => { data.ignorados = data.ignorados.filter((x) => !descartados().includes(x)); _extIndex = null; save(); reopenSettings(); toast('Os lançamentos descartados voltam a aparecer na próxima busca'); },
   'conta-add': () => {
     const nome = str(($('#newContaNome') || {}).value);
     if (!nome) { toast('Digite o nome da conta', 'error'); return; }
@@ -4131,6 +4160,7 @@ if (window.matchMedia) matchMedia('(prefers-color-scheme: dark)').addEventListen
 <script src="guardado.js"></script>
 <script src="investir.js"></script>
 <script src="acessos.js"></script>
+<script src="historico.js"></script>
 <script src="rotina.js"></script>
 <script src="hoje.js"></script>
 <script src="comeco.js"></script>

@@ -1,14 +1,18 @@
 'use strict';
 /* =====================================================================
    ROTINA — tarefas por área e hábitos com meta da semana.
-   Guardado junto com as finanças: data.tarefas, data.areas, data.habitos.
+   Tarefa é uma coisa para fazer: título curto, dia, área e, se precisar,
+   uma descrição curta. Texto comprido vai para o Arquivo e histórico de
+   banco vai para O ano (historico.js).
+   Guardado junto com as finanças: data.tarefas, data.areas, data.habitos, data.arquivo.
    ===================================================================== */
 
 /* ─── Tarefas ──────────────────────────────────────────────────────── */
+const TITULO_MAX = 100, NOTA_MAX = 200;
 const areas = () => data.areas || marca().areas;
 const amanha = () => somaDias(todayISO(), 1);
 const ordemTarefa = (a, b) => (a.data || '9999').localeCompare(b.data || '9999') || a.id - b.id;
-const tarefasDeHoje = () => (temModulo('rotina') ? data.tarefas.filter((t) => !t.feita && t.data && t.data <= todayISO()).sort(ordemTarefa) : []);
+const tarefasDeHoje = () => (temModulo('rotina') ? data.tarefas.filter((t) => !t.feita && t.data && t.data <= todayISO() && !ehHist(t.txt)).sort(ordemTarefa) : []);
 function diaFalado(iso) {
   const h = todayISO();
   if (iso === h) return 'hoje';
@@ -21,23 +25,25 @@ let nova = { area: '', data: '' };    // escolhas do campo de nova tarefa
 function tarefaHTML(t, opts = {}) {
   const h = todayISO(), atrasada = !t.feita && t.data && t.data < h;
   const lado = atrasada ? diaFalado(t.data) : [opts.dia && t.data && t.data !== h && !t.feita ? diaFalado(t.data) : '', opts.semArea || opts.dia ? '' : t.area].filter(Boolean).join(', ');
-  return `<div class="tarefa ${t.feita ? 'feita' : ''}"><button class="quadro" data-act="tarefa-ok" data-id="${t.id}" aria-pressed="${!!t.feita}" aria-label="${t.feita ? 'Reabrir' : 'Concluir'}: ${esc(t.txt)}"><i>${icon('check')}</i></button>
-    <button class="txt" data-act="tarefa-editar" data-id="${t.id}">${esc(t.txt)}</button>${lado ? `<span class="lado ${atrasada ? 'atraso' : ''}">${esc(lado)}</span>` : '<span></span>'}</div>`;
+  return `<div class="tarefa ${t.feita ? 'feita' : ''}"><button class="quadro" data-act="tarefa-ok" data-id="${t.id}" aria-pressed="${!!t.feita}" aria-label="${t.feita ? 'Reabrir' : 'Concluir'}: ${esc(t.txt.slice(0, TITULO_MAX))}"><i>${icon('check')}</i></button>
+    <button class="txt" data-act="tarefa-editar" data-id="${t.id}"><span class="corta">${esc(t.txt)}</span>${t.nota ? `<small class="corta">${esc(t.nota)}</small>` : ''}</button>${lado ? `<span class="lado ${atrasada ? 'atraso' : ''}">${esc(lado)}</span>` : '<span></span>'}</div>`;
 }
 /** Campo de nova tarefa. Dia, área e repetição aparecem quando a pessoa toca nele. */
 function novaTarefaHTML(aberta) {
   const h = todayISO(), sel = nova.data;
   const dia = (v, l) => `<button type="button" class="chip" data-act="nova-dia" data-d="${v}" aria-pressed="${sel === v}">${l}</button>`;
   return `<form class="nova-tarefa ${aberta ? 'aberta' : ''}" data-form="tarefa" autocomplete="off">
-      <input class="input" name="txt" id="novaTxt" maxlength="200" placeholder="Nova tarefa" aria-label="Nova tarefa" enterkeyhint="done"><button class="btn btn-primary" type="submit">Pôr</button>
+      <input class="input" name="txt" id="novaTxt" placeholder="Nova tarefa" aria-label="Nova tarefa" enterkeyhint="done"><button class="btn btn-primary" type="submit">Pôr</button>
       <div class="opcoes">${dia('', 'Sem dia')}${dia(h, 'Hoje')}${dia(amanha(), 'Amanhã')}<input class="input" type="date" name="data" value="${sel && sel !== h && sel !== amanha() ? sel : ''}" aria-label="Outro dia" data-change="nova-data">
         <select class="input" name="area" aria-label="Área" data-change="nova-area"><option value="">Área</option>${areas().map((a) => `<option ${a === nova.area ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select>
         <select class="input" name="rep" aria-label="Repetir"><option value="">Não repete</option><option value="semana">Toda semana</option><option value="mes">Todo mês</option></select></div>
     </form>`;
 }
 function viewTarefas() {
-  const h = todayISO(), abertas = data.tarefas.filter((t) => !t.feita).sort(ordemTarefa), feitas = data.tarefas.filter((t) => t.feita).sort((a, b) => b.feita.localeCompare(a.feita) || b.id - a.id);
-  if (!data.tarefas.length) return `${novaTarefaHTML()}<section class="empty"><h3>O que você não pode esquecer?</h3><p>Escreva ali em cima. Se puser um dia, a tarefa aparece na agenda.</p></section>`;
+  // Histórico de banco que ainda está aqui não é tarefa: aparece só na chamada para conferir
+  const h = todayISO(), so = data.tarefas.filter((t) => !ehHist(t.txt)), abertas = so.filter((t) => !t.feita).sort(ordemTarefa), feitas = so.filter((t) => t.feita).sort((a, b) => b.feita.localeCompare(a.feita) || b.id - a.id);
+  const longas = abertas.filter((t) => t.txt.length > TITULO_MAX), chamadas = `${chamadaHistHTML() || (longas.length ? `<button class="chamada c1" data-act="tf-longas"><span>${longas.length === 1 ? 'Um texto comprido está nas tarefas' : `${longas.length} textos compridos estão nas tarefas`}<small>Encurte ou mande para o Arquivo</small></span>${icon('chev-r')}</button>` : '')}`;
+  if (!data.tarefas.length && !data.arquivo.length) return `${novaTarefaHTML()}<section class="empty"><h3>O que você não pode esquecer?</h3><p>Escreva ali em cima. Se puser um dia, a tarefa aparece na agenda.</p></section>`;
   const modo = ui.tfModo || (ui.tfModo = LS.get('fin-tarefas') || 'dia');
   const seg = (v, l) => `<button type="button" data-act="tf-modo" data-value="${v}" aria-pressed="${modo === v}">${l}</button>`;
   const grupo = (titulo, l, opts) => (l.length ? `<section><div class="section-head"><h2 class="section-title">${titulo}</h2><span class="lado">${l.length}</span></div>${l.map((t) => tarefaHTML(t, opts)).join('')}</section>` : '');
@@ -49,16 +55,38 @@ function viewTarefas() {
     const fim = somaDias(h, 7);
     grupos = [['Hoje', (t) => t.data && t.data <= h], ['Próximos dias', (t) => t.data > h && t.data <= fim, { dia: true }], ['Depois', (t) => t.data > fim, { dia: true }], ['Sem dia', (t) => !t.data]].map(([n, f, o]) => grupo(n, abertas.filter(f), o)).join('');
   }
-  return `${novaTarefaHTML()}
+  const verFeitas = ui.tfMais || 40;
+  return `${novaTarefaHTML()}${chamadas}
     <div class="toolbar"><div class="seg" role="group" aria-label="Organizar tarefas">${seg('dia', 'Por dia')}${seg('area', 'Por área')}</div><span class="grow"></span>${modo === 'area' ? '<button class="link-btn" data-act="areas">Mudar áreas</button>' : ''}</div>
     ${grupos || '<section class="empty"><h3>Tudo feito</h3></section>'}
-    ${feitas.length ? `<div class="section"><button class="tx-toggle" data-act="tf-feitas" aria-expanded="${!!ui.tfFeitas}">${icon('chev-r', 'i-sm')}Feitas</button>${ui.tfFeitas ? feitas.slice(0, 40).map((t) => tarefaHTML(t)).join('') : ''}</div>` : ''}`;
+    ${feitas.length ? `<div class="section"><button class="tx-toggle" data-act="tf-feitas" aria-expanded="${!!ui.tfFeitas}">${icon('chev-r', 'i-sm')}Feitas</button>${ui.tfFeitas ? `${feitas.slice(0, verFeitas).map((t) => tarefaHTML(t)).join('')}${feitas.length > verFeitas ? `<button class="link-btn" data-act="tf-mais">Ver mais ${Math.min(feitas.length - verFeitas, 100)}</button>` : ''}` : ''}</div>` : ''}
+    ${data.arquivo.length ? `<div class="section arquivo"><button class="tx-toggle" data-act="tf-arquivo" aria-expanded="${!!ui.tfArquivo}">${icon('chev-r', 'i-sm')}Arquivo<span class="lado">${data.arquivo.length}</span></button>${ui.tfArquivo ? data.arquivo.slice().reverse().map((a) => `<button class="linha" data-act="arq-ver" data-id="${esc(a.id)}"><span class="nome">${esc(a.txt)}</span></button>`).join('') : ''}</div>` : ''}`;
 }
 function criarTarefa(txt, o = {}) {
   const t = { id: newId(), txt: str(txt).slice(0, 200), area: o.area || '', data: isISO(o.data) ? o.data : '', feita: '', rep: o.data && o.rep ? o.rep : '' };
+  if (str(o.nota)) t.nota = str(o.nota).slice(0, NOTA_MAX);
   if (t.rep === 'mes') t.dia = o.dia || +t.data.slice(8);
   data.tarefas.push(t);
   return t;
+}
+/** O que foi escrito no campo de nova tarefa. Histórico e texto comprido não viram tarefa sem a pessoa ver. Devolve true se criou. */
+function porTarefa(txt, o = {}) {
+  if (ehHist(txt)) { openRevisao([{ txt }]); return false; }
+  if (txt.length > TITULO_MAX) { editarTarefa(null, { ...partirTexto(txt), area: o.area || '', data: o.data || '', rep: o.rep || '' }); return false; }
+  criarTarefa(txt, o);
+  save(); renderAll();
+  return true;
+}
+/** Texto comprido em título e descrição: corta na primeira frase ou, se ela for longa, na última palavra que cabe. */
+function partirTexto(txt) {
+  const s = str(txt), f = /^.{8,}?(?:[.!?](?=\s)|:(?=\s)|\s[-–—](?=\s)|;)/.exec(s), t = f && f[0].length <= TITULO_MAX ? f[0] : s.slice(0, TITULO_MAX).replace(/\s+\S*$/, '');
+  return { txt: t.replace(/[\s.:;–—-]+$/, ''), nota: s.slice(t.length).trim() };
+}
+/** Tira das tarefas e guarda o texto inteiro no Arquivo. */
+function arquivarTarefas(ids) {
+  const sai = new Set(ids);
+  data.tarefas.filter((t) => sai.has(t.id)).forEach((t) => data.arquivo.push({ id: novoId('ar'), txt: [t.txt, t.nota].filter(Boolean).join('\n'), em: todayISO() }));
+  data.tarefas = data.tarefas.filter((t) => !sai.has(t.id));
 }
 /** Próxima data de uma tarefa que se repete (sempre depois de hoje). */
 function proximaData(iso, rep, dia = +iso.slice(8)) {
@@ -69,6 +97,14 @@ function proximaData(iso, rep, dia = +iso.slice(8)) {
     else { const k = shiftKey(d.slice(0, 7), 1); d = `${k}-${pad2(Math.min(dia, daysInKey(k)))}`; }
   }
   return d;
+}
+/** Feita hoje. A que se repete deixa a próxima pronta e a devolve. */
+function marcarFeita(t) {
+  t.feita = todayISO();
+  if (!t.rep || !t.data) return null;
+  const p = criarTarefa(t.txt, { nota: t.nota, area: t.area, data: proximaData(t.data, t.rep, t.dia), rep: t.rep, dia: t.dia });
+  t.prox = p.id; t.rep = ''; delete t.dia;
+  return p;
 }
 function concluirTarefa(id) {
   const t = data.tarefas.find((x) => x.id === id);
@@ -82,21 +118,34 @@ function concluirTarefa(id) {
     delete t.prox;
     save(); renderAll(); return;
   }
-  t.feita = todayISO();
-  let msg = 'Feito!';
-  if (t.rep && t.data) { const prox = proximaData(t.data, t.rep, t.dia); t.prox = criarTarefa(t.txt, { area: t.area, data: prox, rep: t.rep, dia: t.dia }).id; t.rep = ''; delete t.dia; msg = `Feito! A próxima ficou para ${fmtDateShort(prox)}.`; }
-  save(); renderAll(); undoToast(msg, snap);
+  const prox = marcarFeita(t);
+  save(); renderAll(); undoToast(prox ? `Feito! A próxima ficou para ${fmtDateShort(prox.data)}.` : 'Feito!', snap);
 }
-function editarTarefa(id) {
-  const t = data.tarefas.find((x) => x.id === id);
+/** Abre uma tarefa para mudar ou, com rascunho, um texto comprido que ainda não virou tarefa. */
+function editarTarefa(id, rascunho) {
+  const t = rascunho || data.tarefas.find((x) => x.id === id);
   if (!t) return;
-  const lista = areas().concat(t.area && !areas().includes(t.area) ? [t.area] : []);
-  openModal({ id: 'tarefa', title: 'Editar tarefa', width: 460,
-    body: `<form data-form="tarefa-editar" id="tarefaForm" data-id="${id}" autocomplete="off"><div class="field"><label for="tkTxt">Tarefa</label><input class="input" id="tkTxt" name="txt" maxlength="200" value="${esc(t.txt)}" autofocus></div>
+  const lista = areas().concat(t.area && !areas().includes(t.area) ? [t.area] : []), v = !rascunho && t.txt.length > TITULO_MAX && !t.nota ? { ...t, ...partirTexto(t.txt) } : t;
+  openModal({ id: 'tarefa', title: rascunho ? 'Nova tarefa' : 'Editar tarefa', width: 460,
+    body: `<form data-form="tarefa-editar" id="tarefaForm" data-id="${rascunho ? '' : id}" autocomplete="off">${rascunho || v !== t ? '<p class="hint" style="margin:0 0 14px">Texto comprido. Deixe no título só o que é para fazer.</p>' : ''}<div class="field"><label for="tkTxt">Tarefa</label><input class="input" id="tkTxt" name="txt" maxlength="${TITULO_MAX}" value="${esc(v.txt)}" ${rascunho ? '' : 'autofocus'}></div>
+      <div class="field"><label for="tkNota">Descrição <span class="opt">(opcional)</span></label><textarea class="input" id="tkNota" name="nota" rows="${v.nota && v.nota.length > 60 ? 4 : 2}">${esc(v.nota || '')}</textarea></div>
       <div class="row-2 keep"><div class="field"><label for="tkData">Dia</label><input class="input" type="date" id="tkData" name="data" value="${t.data}"></div>
       <div class="field"><label for="tkArea">Área</label><select class="input" id="tkArea" name="area"><option value="">Sem área</option>${lista.map((a) => `<option ${a === t.area ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select></div></div>
-      <div class="field"><label for="tkRep">Repetir</label><select class="input" id="tkRep" name="rep">${[['', 'Uma vez só'], ['semana', 'Toda semana'], ['mes', 'Todo mês']].map(([v, l]) => `<option value="${v}" ${t.rep === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div></form>`,
-    foot: `<button type="button" class="btn btn-danger shrink" data-act="tarefa-apagar" data-id="${id}">Excluir</button><button type="submit" form="tarefaForm" class="btn btn-primary">Salvar</button>` });
+      <div class="field"><label for="tkRep">Repetir</label><select class="input" id="tkRep" name="rep">${[['', 'Uma vez só'], ['semana', 'Toda semana'], ['mes', 'Todo mês']].map(([x, l]) => `<option value="${x}" ${t.rep === x ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <button type="button" class="link-btn" data-act="tarefa-arquivar" data-id="${rascunho ? '' : id}">Não é tarefa, guardar no Arquivo</button></form>`,
+    foot: `${rascunho ? '<button type="button" class="btn btn-ghost" data-close>Cancelar</button>' : `<button type="button" class="btn btn-danger shrink" data-act="tarefa-apagar" data-id="${id}">Excluir</button>`}<button type="submit" form="tarefaForm" class="btn btn-primary">Salvar</button>` });
+}
+function longasHTML() {
+  const l = data.tarefas.filter((t) => !t.feita && t.txt.length > TITULO_MAX && !ehHist(t.txt));
+  return `<p class="hint">O Arquivo guarda o texto inteiro, no fim da tela de tarefas.</p>${l.map((t) => `<section class="rev"><p class="rev-texto">${esc(t.txt)}</p><div class="hist-pe"><button type="button" class="btn btn-secondary btn-sm" data-act="longa-arquivar" data-id="${t.id}">Arquivar</button><button type="button" class="btn btn-secondary btn-sm" data-act="tarefa-editar" data-id="${t.id}">É tarefa, encurtar</button></div></section>`).join('')}${l.length > 1 ? '<button type="button" class="btn btn-primary btn-block" data-act="longa-arquivar" data-id="todas">Arquivar todos</button>' : ''}`;
+}
+/** Depois de resolver um texto comprido, a lista encolhe; sem nenhum, fecha. */
+function pintarLongas() { const el = $('[data-longas]'); if (!el) return; if (data.tarefas.some((t) => !t.feita && t.txt.length > TITULO_MAX && !ehHist(t.txt))) el.innerHTML = longasHTML(); else closeModal('longas'); }
+function openArquivo(id) {
+  const a = data.arquivo.find((x) => x.id === id);
+  if (!a) return;
+  openModal({ id: 'arquivo', title: 'Arquivo', sub: a.em ? `Guardado ${esc(fmtDay(a.em).toLowerCase())}` : '', width: 480, body: `<p class="rev-texto inteiro">${esc(a.txt)}</p>`,
+    foot: `<button type="button" class="btn btn-danger shrink" data-act="arq-apagar" data-id="${esc(id)}">Excluir</button><button type="button" class="btn btn-secondary" data-act="arq-voltar" data-id="${esc(id)}">Virar tarefa</button>` });
 }
 function editarAreas() {
   openModal({ id: 'areas', title: 'Suas áreas', width: 440,
@@ -120,7 +169,7 @@ function habitoHTML(h, seg, anot) {
   const hoje = todayISO(), dias = semanaDe(seg), atual = seg === segundaDe(hoje), n = naSemana(h, seg, anot), v = feitoNoDia(h, hoje, anot);
   const seq = atual ? semanasSeguidas(h, anot) : 0;
   const lado = n >= h.vezes ? `<span class="lado bateu">${icon('check', 'i-sm')}${seq > 1 ? `${seq} semanas` : 'Feito'}</span>` : `<span class="lado">${n} de ${h.vezes}</span>`;
-  const conta = atual && h.alvo > 1 ? `<span class="contador"><button data-act="hab-soma" data-id="${h.id}" data-n="-1" aria-label="Tirar um de ${esc(h.nome)}">${icon('menos', 'i-sm')}</button><b>${v}/${h.alvo}</b><button data-act="hab-soma" data-id="${h.id}" data-n="1" aria-label="Somar um em ${esc(h.nome)}">${icon('plus', 'i-sm')}</button></span>` : '';
+  const conta = atual && h.alvo > 1 ? `<span class="contador"><button data-act="hab-soma" data-id="${h.id}" data-n="-1" aria-label="Tirar um de ${esc(h.nome)}">${icon('menos', 'i-sm')}</button><b>${v}/${h.alvo}${h.un ? `<small>${esc(h.un)}</small>` : ''}</b><button data-act="hab-soma" data-id="${h.id}" data-n="1" aria-label="Somar um em ${esc(h.nome)}">${icon('plus', 'i-sm')}</button></span>` : '';
   const tij = dias.map((d, i) => {
     const x = feitoNoDia(h, d, anot), f = clamp(x / h.alvo, 0, 1), futuro = d > hoje;
     return `<button class="tijolo ${f >= 1 ? 'cheio' : f > 0 ? 'parcial' : ''} ${d === hoje ? 'hoje' : ''} ${futuro ? 'futuro' : ''}" style="--cheio:${f.toFixed(2)}" data-act="hab-dia" data-id="${h.id}" data-d="${d}" ${futuro || h.auto ? 'disabled' : ''} aria-pressed="${f >= 1}" aria-label="${esc(h.nome)}, ${DIAS_CURTOS[i]} ${fmtDateShort(d)}${h.alvo > 1 ? `: ${x} de ${h.alvo}` : f >= 1 ? ': feito' : ''}"><span>${DIAS_CURTOS[i]}</span></button>`;
@@ -167,6 +216,7 @@ const focoNova = () => { const f = $('#novaTxt'); if (f) f.focus({ preventScroll
 /** Redesenha o campo de nova tarefa sem perder o que já foi digitado. */
 /* Os botões de dia e área ficam abertos depois do toque: se fechassem, a lista subiria bem na hora do próximo toque. */
 document.addEventListener('focusin', (e) => { if (e.target.id === 'novaTxt') e.target.form.classList.add('aberta'); });
+const limparNova = () => { $$('#novaTxt, .ag-nova input').forEach((i) => { i.value = ''; }); };
 function redesenharNova() { const f = $('#novaTxt'); if (!f) return; const txt = f.value, rep = f.form.rep.value; f.form.outerHTML = novaTarefaHTML(true); const n = $('#novaTxt'); n.value = txt; n.form.rep.value = rep; }
 Object.assign(ACTIONS, {
   'tarefa-ok': (el) => concluirTarefa(idOf(el)),
@@ -175,6 +225,22 @@ Object.assign(ACTIONS, {
   'nova-dia': (el) => { nova.data = el.dataset.d; redesenharNova(); },
   'tf-modo': (el) => { ui.tfModo = el.dataset.value; LS.set('fin-tarefas', ui.tfModo); renderView(); },
   'tf-feitas': () => { ui.tfFeitas = !ui.tfFeitas; renderView(); },
+  'tf-mais': () => { ui.tfMais = (ui.tfMais || 40) + 100; renderView(); },
+  'tf-arquivo': () => { ui.tfArquivo = !ui.tfArquivo; renderView(); },
+  'tf-longas': () => openModal({ id: 'longas', title: 'Textos compridos', width: 480, body: `<div data-longas>${longasHTML()}</div>` }),
+  'longa-arquivar': (el) => {
+    const snap = snapshot(), ids = el.dataset.id === 'todas' ? data.tarefas.filter((t) => !t.feita && t.txt.length > TITULO_MAX && !ehHist(t.txt)).map((t) => t.id) : [idOf(el)];
+    arquivarTarefas(ids); save(); renderAll(); pintarLongas(); undoToast(ids.length === 1 ? 'Foi para o Arquivo' : `${ids.length} foram para o Arquivo`, snap);
+  },
+  'tarefa-arquivar': (el) => {
+    const snap = snapshot(), f = $('#tarefaForm');
+    if (f.dataset.arquivo) { closeModal('tarefa'); return; }      // já está lá
+    if (el.dataset.id) arquivarTarefas([idOf(el)]); else data.arquivo.push({ id: novoId('ar'), txt: [f.txt.value, f.nota.value].map((x) => x.trim()).filter(Boolean).join('\n'), em: todayISO() });
+    save(); closeModal('tarefa'); renderAll(); pintarLongas(); limparNova(); undoToast('Foi para o Arquivo', snap);
+  },
+  'arq-ver': (el) => openArquivo(el.dataset.id),
+  'arq-apagar': (el) => { const snap = snapshot(); data.arquivo = data.arquivo.filter((a) => a.id !== el.dataset.id); save(); closeModal('arquivo'); renderAll(); undoToast('Excluído do Arquivo', snap); },
+  'arq-voltar': (el) => { const a = data.arquivo.find((x) => x.id === el.dataset.id); if (!a) return; closeModal('arquivo'); editarTarefa(null, { ...(a.txt.length > TITULO_MAX || a.txt.includes('\n') ? partirTexto(a.txt.replace(/\n+/, '. ').replace(/\.\. /, '. ')) : { txt: a.txt, nota: '' }), area: '', data: '', rep: '' }); $('#tarefaForm').dataset.arquivo = a.id; },
   areas: () => editarAreas(),
   semana: (el) => { const n = +el.dataset.n; ui.semana = clamp((ui.semana || 0) + n, -60, 0); renderView(); },
   'hab-novo': () => abrirHabito(),
@@ -186,8 +252,21 @@ Object.assign(ACTIONS, {
   'hab-apagar': async (el) => { const h = data.habitos.find((x) => x.id === idOf(el)); if (!h) return; const ok = await confirmDialog({ title: `Excluir ${h.nome}?`, text: 'O histórico desse hábito some junto.', confirm: 'Excluir', danger: true }); if (!ok) return; const snap = snapshot(); data.habitos = data.habitos.filter((x) => x.id !== h.id); save(); closeModal('habito'); renderAll(); undoToast('Hábito excluído', snap); }
 });
 Object.assign(FORMS, {
-  tarefa: (f) => { const txt = str(f.txt.value); if (!txt) { markInvalid(f.txt); return; } const rep = f.rep.value; criarTarefa(txt, { area: nova.area, data: nova.data || (rep ? todayISO() : ''), rep }); save(); renderAll(); focoNova(); },
-  'tarefa-editar': (f) => { const t = data.tarefas.find((x) => x.id === +f.dataset.id), txt = str(f.txt.value); if (!t) return; if (!txt) { markInvalid(f.txt); return; } const d0 = t.data; t.txt = txt; t.data = isISO(f.data.value) ? f.data.value : ''; t.area = f.area.value; t.rep = t.data ? f.rep.value : ''; if (t.rep !== 'mes') delete t.dia; else if (!t.dia || t.data !== d0) t.dia = +t.data.slice(8); save(); closeModal('tarefa'); renderAll(); },
+  tarefa: (f) => { const txt = str(f.txt.value); if (!txt) { markInvalid(f.txt); return; } const rep = f.rep.value; if (porTarefa(txt, { area: nova.area, data: nova.data || (rep ? todayISO() : ''), rep })) focoNova(); },
+  'tarefa-editar': (f) => {
+    const novo = !f.dataset.id, t = novo ? null : data.tarefas.find((x) => x.id === +f.dataset.id), txt = str(f.txt.value), nota = str(f.nota.value.replace(/\s+/g, ' ')), dia = isISO(f.data.value) ? f.data.value : '';
+    if (!novo && !t) return;
+    if (!txt) { markInvalid(f.txt); return; }
+    if (nota.length > NOTA_MAX) { markInvalid(f.nota, `Passou ${nota.length - NOTA_MAX} letras de ${NOTA_MAX}. Encurte ou guarde no Arquivo`); return; }
+    if (novo) { criarTarefa(txt, { nota, area: f.area.value, data: dia || (f.rep.value ? todayISO() : ''), rep: f.rep.value }); if (f.dataset.arquivo) data.arquivo = data.arquivo.filter((a) => a.id !== f.dataset.arquivo); }
+    else {
+      const d0 = t.data;
+      t.txt = txt; t.data = dia; t.area = f.area.value; t.rep = t.data ? f.rep.value : '';
+      if (nota) t.nota = nota; else delete t.nota;
+      if (t.rep !== 'mes') delete t.dia; else if (!t.dia || t.data !== d0) t.dia = +t.data.slice(8);
+    }
+    save(); closeModal('tarefa'); renderAll(); pintarLongas(); if (novo) limparNova();
+  },
   areas: (f) => {
     const l = [...new Set(f.txt.value.split('\n').map(str).filter(Boolean))].slice(0, 20);
     data.areas = l.length ? l : null; if (!areas().includes(nova.area)) nova.area = '';

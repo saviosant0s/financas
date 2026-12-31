@@ -61,6 +61,9 @@ function dadosDemo() {
     { id: id++, nome: 'Máquina de costura nova', total: 1800, tenho: 420, prio: 'Media', status: 'Nao comprado', meses: [], pagamentos: {}, aportes: {}, prazo: shiftKey(k0, 10) }
   ];
   const t = (txt, area, n, rep = '', feita = '') => d.tarefas.push({ id: id++, txt, area, data: n === null ? '' : somaDias(hoje, n), feita, rep });
+  // Meses de antes do app, para o Histórico por banco: cada saldo é o do mês anterior mais o que entrou menos o que saiu
+  d.historico = [];
+  [['picpay', 40, [[620, 588.4], [700, 655.1], [540, 602.3]]], ['inter', 310.5, [[1850, 1790.2], [1850, 1905.75], [2100, 1980]]]].forEach(([banco, ini, l]) => { let saldo = ini; l.forEach(([entrou, saiu], n) => { saldo = round2(saldo + entrou - saiu); d.historico.push({ banco, k: shiftKey(k0, n - 8), entrou, saiu, saldo, ...(banco === 'inter' && n === 2 ? { obs: 'Entrou o 13º' } : {}) }); }); });
   t('Entregar o trabalho de metodologia', 'Faculdade', 0);
   t('Mandar o orçamento para a cliente', 'Carreira', 0);
   t('Pagar o boleto do condomínio', 'Casa', -1, 'mes');

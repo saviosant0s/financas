@@ -123,6 +123,42 @@ function recLinhaHTML(o, lado = '') {
     <span class="lado ${lado ? 'atraso' : 'valor'} ${r.kind === 'in' && !lado ? 'pos' : ''}">${o.pulo ? 'não veio' : `${lado ? lado + ', ' : ''}${r.kind === 'in' ? '+' : ''}${money(ok ? o.real.val : r.val)}`}</span></div>`;
 }
 
+/* ─── A mesma conta em Limites e em Todo mês ───────────────────────── */
+/** Conta fixa de Limites que parece ser uma conta de todo mês de outra categoria: assim ela soma duas vezes. */
+function contasEmDobro(k) {
+  const ocs = ocorrencias(k).filter((o) => o.r.kind === 'out' && !isNeutral(o.r.tipo));
+  return contasFixas(k).flatMap((f) => ocs.filter(({ r }) => {
+    if (norm(r.cat) === norm(f.cat) || data.ignorados.includes(`dobro:${r.id}:${norm(f.cat)}`)) return false;
+    const p = palavras(f.cat), perto = f.plan == null || Math.abs(f.plan - r.val) <= Math.max(r.val * 0.25, 1);
+    return norm(r.desc) === norm(f.cat) || (perto && palavras(r.desc).some((w) => p.includes(w)));
+  }).slice(0, 1).map((o) => ({ f, r: o.r })));
+}
+function dobroHTML(k) {
+  return contasEmDobro(k).map(({ f, r }) => `<section class="dobro"><p><b>${esc(f.cat)}</b> está somando duas vezes: ${f.plan == null ? 'em Limites' : `${money(f.plan)} em Limites`} e ${money(r.val)} em Todo mês. É a mesma conta?</p><div class="hist-pe"><button class="btn btn-secondary btn-sm" data-act="dobro-juntar" data-id="${esc(r.id)}" data-cat="${esc(f.cat)}" data-k="${k}">É, juntar</button><button class="btn btn-secondary btn-sm" data-act="dobro-nao" data-id="${esc(r.id)}" data-cat="${esc(f.cat)}">São duas</button></div></section>`).join('');
+}
+/** Junta: a conta de todo mês passa para a categoria do limite, e aí o app sabe que é uma só. Vale o valor de Todo mês. */
+function juntarDobro(id, cat, k) {
+  const r = recById(id), snap = snapshot();
+  if (!r) return;
+  r.cat = cat;
+  const so = !data.recorrentes.some((x) => x !== r && x.kind === 'out' && norm(x.cat) === norm(cat)), desde = k < currentKey() ? k : currentKey();
+  Object.keys(data.db).filter((m) => m >= desde).forEach((m) => { const c = findCatByName(m, cat); if (!c) return; if (c.tipo) r.tipo = c.tipo; if (so && c.fixa && fixaSemRecs(c, m)) c.plan = r.val; });
+  save(); renderAll(); undoToast(`${cat} agora conta uma vez só`, snap);
+}
+/**
+ * Metas antigas marcadas como parceladas: quanto cai em um mês que ainda vem. Vale o que a pessoa escreveu no mês
+ * ou o que falta dividido pelos meses que restam. Se a mesma coisa já está nos cartões ou em Todo mês, conta lá.
+ */
+function parcelasDeMeta(K) {
+  const cur = currentKey();
+  if (K <= cur) return [];
+  return data.objetivos.filter((o) => o.status === 'Parcelado' && o.meses.includes(K)).map((o) => {
+    const n = norm(o.nome), la = data.compras.some((x) => norm(x.desc) === n) || data.recorrentes.some((r) => norm(r.desc) === n && recNoMes(r, K)) || importadasNoMes(K).some((p) => norm(p.desc) === n);
+    const pago = o.pagamentos[K] || 0, futuros = o.meses.filter((m) => m >= cur && !o.pagamentos[m]).length;
+    return { o, val: la ? 0 : pago || (futuros ? round2(goalRemaining(o) / futuros) : 0) };
+  }).filter((x) => x.val > 0);
+}
+
 /* ─── A tela Todo mês ──────────────────────────────────────────────── */
 function viewTodoMes() {
   const k = ui.month, oc = ocorrencias(k), fixas = contasFixas(k), mes = mesMin(k);
@@ -136,7 +172,7 @@ function viewTodoMes() {
   const lSai = sai.map((o) => ({ d: o.date, h: recLinhaHTML(o) })).concat(fixas.map((f) => ({ d: f.vence || '9', h: contaFixaHTML(f, '', true) }))).sort(porDia);
   const outras = data.recorrentes.filter((r) => !recNoMes(r, k)), carne = comprasDoCartao(null);
   const sec = (t, lado, l, kind) => `<section><div class="section-head"><h2 class="section-title">${t}</h2><span class="lado">${lado}</span></div>${l}<button class="link-btn" data-act="rec-nova" data-kind="${kind}">${icon('plus', 'i-sm')}${kind === 'in' ? 'Outra entrada' : 'Outra conta'}</button>${kind === 'out' ? `<button class="link-btn" data-act="compra-carne">${icon('plus', 'i-sm')}Boleto ou carnê</button>` : ''}</section>`;
-  return `<div class="duo"><div><span>Entra em ${mes}</span><b>${money(tE)}</b></div><div><span>Sai em ${mes}</span><b>${money(tS)}</b></div></div>
+  return `<div class="duo"><div><span>Entra em ${mes}</span><b>${money(tE)}</b></div><div><span>Sai em ${mes}</span><b>${money(tS)}</b></div></div>${k >= currentKey() ? dobroHTML(k) : ''}
     ${sec('Sai', lSai.length ? (resta ? `faltam ${money(resta)}` : 'tudo pago') : '', lSai.map((x) => x.h).join(''), 'out')}
     ${carne ? `<section><div class="section-head"><h2 class="section-title">Boleto e carnê</h2></div>${carne}</section>` : ''}
     ${sec('Entra', '', entra.map((o) => ({ d: o.date, h: recLinhaHTML(o) })).sort(porDia).map((x) => x.h).join(''), 'in')}
@@ -256,7 +292,7 @@ function contaDoMes(K, porCartao = cartoes().map((c) => ({ c, fats: faturasDo(c)
   const faturas = porCartao.map(({ c, fats }) => fats.get(K) || faturaVazia(c, K)).filter((f) => f.falta > 0);
   const recs = ocorrencias(K).filter((o) => falta(o) && o.r.kind === 'out' && !isNeutral(o.r.tipo) && !ehCartao(o.r.conta));
   const fixas = contasFixas(K).filter((f) => !f.ok && f.falta > 0);
-  const parcelas = parcelasFuturas().filter((p) => p.k === K && !ehCartao(p.x.conta)).map((p) => p.val).concat(importadasNoMes(K).filter((p) => !ehCartao(p.conta)).map((p) => p.val));
+  const parcelas = parcelasFuturas().filter((p) => p.k === K && !ehCartao(p.x.conta)).map((p) => p.val).concat(importadasNoMes(K).filter((p) => !ehCartao(p.conta)).map((p) => p.val)).concat(parcelasDeMeta(K).map((p) => p.val));
   const ja = round2(sum(cats(K).filter((c) => !isNeutral(c.tipo)).flatMap((c) => c.transactions).filter((t) => !ehCartao(t.conta)), (t) => t.val));
   const r = { K, entra: rendaDe(K), faturas, recs, fixas, tFat: round2(sum(faturas, (f) => f.falta)), tTodo: round2(sum(recs, (o) => o.r.val) + sum(fixas, (f) => f.falta)), tParc: round2(sum(parcelas)), ja };
   r.sai = round2(r.tFat + r.tTodo + r.tParc + r.ja);
@@ -272,7 +308,7 @@ function viewProximo() {
   const quem = (l) => { const n = l.slice(0, 3).join(', '); return esc(n + (l.length > 3 ? ` e mais ${l.length - 3}` : '')); };
   const nomes = m.recs.map((o) => o.r.desc).concat(m.fixas.map((f) => f.cat));
   const depois = [2, 3, 4, 5, 6].map((n) => contaDoMes(shiftKey(currentKey(), n), por)), max = Math.max(m.sai, ...depois.map((d) => d.sai), 1);
-  return `${bloco}
+  return `${bloco}${dobroHTML(K)}
     <section style="margin-top:14px">${entra ? linha(`data-act="${m.entra ? 'ir-todo-mes' : 'rec-repetir'}" data-k="${m.entra ? K : antes}"`, 'Entra', m.entra ? '' : `igual a ${mesMin(antes)}, toque para confirmar`, money(entra), 'forte') : ''}
       ${m.faturas.map((f) => linha(`data-act="fat-ver" data-id="${esc(f.c.id)}" data-f="${K}"`, `Fatura ${esc(f.c.nome)}`, f.vence ? `vence dia ${+f.vence.slice(8)}` : '', `−${money(f.falta)}`, '', logoDe(f.c, 'linha-logo'))).join('')}
       ${m.tTodo ? linha(`data-act="ir-todo-mes" data-k="${K}"`, 'Contas de todo mês', quem(nomes), `−${money(m.tTodo)}`) : ''}
@@ -295,6 +331,8 @@ Object.assign(ACTIONS, {
   'ir-todo-mes': (el) => { closeAllModals(); ui.mes = el.dataset.k; go('todomes'); setMonth(el.dataset.k); },
   'ir-extrato': (el) => { closeAllModals(); go('tx'); setMonth(el.dataset.k); },
   'ver-comprometido': (el) => openComprometido(el.dataset.k),
+  'dobro-juntar': (el) => juntarDobro(el.dataset.id, el.dataset.cat, el.dataset.k),
+  'dobro-nao': (el) => { data.ignorados.push(`dobro:${el.dataset.id}:${norm(el.dataset.cat)}`); save(); renderAll(); },
   'rec-nova': (el) => { closePopover(); openRecForm('', { kind: el.dataset.kind || 'out' }); },
   'rec-repetir': (el) => { const e = incomes(el.dataset.k).slice().sort((a, b) => b.val - a.val)[0]; openRecForm('', { kind: 'in', desc: e.desc, val: e.val, cat: e.cat || '', conta: e.conta || '', dia: e.date ? +e.date.slice(8) : '' }); },
   'rec-ok': (el) => alternarRec(el.dataset.id, el.dataset.k),
