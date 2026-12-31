@@ -1,0 +1,76 @@
+'use strict';
+/* =====================================================================
+   EXEMPLO SEM LOGIN — abre com ?demo (ou ?demo=Nome). Dados inventados,
+   montados a partir do dia de hoje. Nada é salvo nem enviado.
+   ===================================================================== */
+function dadosDemo() {
+  let semente = 7;
+  const rnd = () => { semente = (semente * 16807) % 2147483647; return semente / 2147483647; };
+  const val = (a, b) => round2(a + rnd() * (b - a));
+  const hoje = todayISO(), k0 = currentKey(), diaHoje = +hoje.slice(8);
+  let id = 1;
+  const d = { v: 3, updatedAt: Date.now(), db: {}, rendas: {}, objetivos: [], tarefas: [], habitos: [], diario: [], prefs: { marca: marca().id } };
+  const FIXAS = [['Aluguel', 'N', 780, 5, 'Aluguel'], ['Faculdade', 'N', 420, 8, 'Mensalidade da faculdade'], ['Internet e celular', 'N', 129.9, 12, 'Internet + celular'], ['Assinaturas', 'D', 55.8, 15, 'Netflix e Spotify']];
+  const LIVRES = [
+    ['Restaurantes e delivery', 'D', 350, [['IFD*IFOOD CLUB', 24, 58, 9], ['IFOOD *HAMBURGUERIA', 32, 71, 4], ['CAFETERIA DA PRACA', 11, 24, 3]]],
+    ['Transporte', 'N', 220, [['99APP *99APP', 9, 27, 11], ['UBER *TRIP', 12, 34, 3], ['RECARGA BILHETE UNICO', 40, 40, 1]]],
+    ['Mercado', 'N', 480, [['SUPERMERCADO BOM PRECO', 45, 130, 5], ['HORTIFRUTI', 18, 42, 2]]],
+    ['Compras', 'D', 200, [['SHOPEE *ACHADINHOS', 22, 79, 3], ['LOJA DE TECIDOS', 35, 90, 1]]],
+    ['Saúde', 'N', null, [['DROGARIA SAO JORGE', 17, 62, 2]]],
+    ['Lazer', 'D', 120, [['CINEMA', 26, 44, 1], ['BAR DO ZE', 28, 66, 2]]]
+  ];
+  for (let i = 5; i >= 0; i--) {
+    const k = shiftKey(k0, -i), dias = daysInKey(k), ate = i ? dias : diaHoje, peso = i === 0 ? 1.12 : 0.82 + rnd() * 0.22;
+    const dia = (n) => `${k}-${pad2(Math.min(n, dias))}`;
+    d.rendas[k] = [{ id: id++, desc: 'Salário', val: 2900, cat: 'Salário' }];
+    if (i % 2 === 0) d.rendas[k].push({ id: id++, desc: 'Encomenda do ateliê', val: val(260, 420), cat: 'Renda extra' });
+    d.db[k] = FIXAS.map(([cat, tipo, v, dv, desc]) => ({ id: id++, cat, tipo, plan: v, fixa: true, done: ate >= dv, transactions: ate >= dv ? [{ id: id++, desc, val: v, date: dia(dv) }] : [] }));
+    LIVRES.forEach(([cat, tipo, plan, lojas]) => {
+      const txs = [];
+      lojas.forEach(([desc, a, b, n]) => {
+        const q = Math.max(1, Math.round(n * peso));
+        for (let j = 0; j < q; j++) { const dd = 1 + Math.floor(((j + rnd()) / q) * dias); const v = val(a, b); if (dd <= ate) txs.push({ id: id++, desc, val: v, date: dia(dd) }); }
+      });
+      d.db[k].push({ id: id++, cat, tipo, plan, fixa: false, transactions: txs.sort((a, b) => a.date.localeCompare(b.date)) });
+    });
+    if (ate >= 6) d.db[k].push({ id: id++, cat: 'Reserva', tipo: 'P', plan: 150, fixa: false, transactions: [{ id: id++, desc: 'Guardado para a reserva', val: 150, date: dia(6) }] });
+  }
+  // Alguns dias marcados como "não gastei nada", para a sequência aparecer
+  const comGasto = new Set(Object.values(d.db).flat().flatMap((c) => c.transactions.map((t) => t.date)));
+  for (let i = 1; i <= 9; i++) { const x = somaDias(hoje, -i); if (!comGasto.has(x)) d.diario.push(x); }
+  const prazo = shiftKey(k0, 8);
+  d.objetivos = [
+    { id: id++, nome: 'Reserva de emergência', total: 3000, tenho: 1350, prio: 'Alta', status: 'Nao comprado', meses: [], pagamentos: {}, aportes: {}, prazo },
+    { id: id++, nome: 'Máquina de costura nova', total: 1800, tenho: 420, prio: 'Media', status: 'Nao comprado', meses: [], pagamentos: {}, aportes: {}, prazo: shiftKey(k0, 10) }
+  ];
+  const t = (txt, area, n, rep = '', feita = '') => d.tarefas.push({ id: id++, txt, area, data: n === null ? '' : somaDias(hoje, n), feita, rep });
+  t('Entregar o trabalho de metodologia', 'Faculdade', 0);
+  t('Mandar o orçamento para a cliente', 'Carreira', 0);
+  t('Pagar o boleto do condomínio', 'Casa', -1, 'mes');
+  t('Estudar para a prova de estatística', 'Faculdade', 2);
+  t('Postar os trabalhos da semana', 'Carreira', 3, 'semana');
+  t('Marcar dentista', 'Pessoal', 9);
+  t('Organizar o portfólio', 'Carreira', null);
+  t('Comprar presente da mãe', 'Pessoal', -2, '', somaDias(hoje, -1));
+  const h = (nome, vezes, alvo, un, f, auto = '') => { const log = {}; for (let i = 0; i < 35; i++) { const x = somaDias(hoje, -i), n = f(x, i, (isoToDate(x).getDay() + 6) % 7); if (n) log[x] = n; } d.habitos.push({ id: id++, nome, vezes, alvo, un, auto, log }); };
+  h('Anotar os gastos', 7, 1, '', () => 0, 'gastos');
+  h('Beber água', 7, 8, 'copos', (x, i) => (i === 0 ? 5 : rnd() < 0.75 ? 8 : 6));
+  h('Fazer exercício', 1, 1, '', (x, i, sem) => (sem === 2 ? 1 : 0));
+  h('Ler um pouco', 4, 1, '', (x, i, sem) => (i && [0, 1, 3, 5].includes(sem) ? 1 : 0));
+  return d;
+}
+function iniciarDemo() {
+  DEMO = true;
+  isPremium = true;
+  const nome = str(Marca.params.get('demo')).replace(/[^\p{L} '-]/gu, '').slice(0, 24);
+  fbUser = { uid: 'demo', displayName: nome || 'Ana', email: '' };
+  data = normalizeData(dadosDemo());
+  ui.month = currentKey();
+  booted = true;
+  const faixa = $('#faixaDemo');
+  faixa.hidden = false;
+  const entrar = $('a', faixa);
+  if (entrar) entrar.href = location.pathname + (Marca.daUrl ? '?marca=' + Marca.daUrl : '');
+  showScreen('app');
+  renderAll();
+}
