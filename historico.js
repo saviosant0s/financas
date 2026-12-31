@@ -177,26 +177,28 @@ function furoHist(h, antes) {
 /* ─── Quanto cada mês somou: extrato ou histórico, nunca os dois ───── */
 /** A pessoa anotou algo no mês? Parcela que o app lança sozinho não conta: o mês continua sem extrato. */
 const temExtrato = (k) => incomes(k).length > 0 || cats(k).some((c) => c.transactions.some((t) => !t.compra));
+/** Anotou algo à mão, sem contar o que veio de um extrato em arquivo. Aí o mês é da pessoa, e o histórico fica fora. */
+const temMao = (k) => incomes(k).some((e) => !e.lote) || cats(k).some((c) => c.transactions.some((t) => !t.compra && !t.lote));
 /** Entrou e saiu de um registro, já sem as transferências que a pessoa descontou. */
 const semSeu = (h) => ({ entrou: h.entrou == null ? null : round2(h.entrou - (h.entrouSeu || 0)), saiu: h.saiu == null ? null : round2(h.saiu - (h.saiuSeu || 0)) });
 const faltaDescontar = (h) => (h.entrou != null && h.entrouSeu == null) || (h.saiu != null && h.saiuSeu == null);
 /**
- * O que entrou e saiu no mês e de onde veio o número: 'extrato', 'historico' ou '' (sem dados).
- * A fatura do cartão no histórico fica fora: o pagamento dela já saiu da conta.
+ * O que entrou e saiu no mês e de onde veio o número: 'extrato', 'historico', 'misto' (extrato de um banco e histórico de outro) ou '' (sem dados).
+ * O extrato em arquivo substitui o histórico do banco dele naquele mês. O que foi anotado à mão substitui todos.
+ * A fatura do cartão no histórico fica fora: o pagamento dela já saiu da conta. hs: os registros do histórico que entraram na soma.
  */
 function mesTotal(k) {
-  const h = data.historico.filter((x) => x.k === k && !x.cartao && (x.entrou != null || x.saiu != null));
-  if (h.length && !temExtrato(k)) {
-    const l = h.map(semSeu), soma = (c) => { const v = l.filter((x) => x[c] != null); return v.length ? round2(sum(v, (x) => x[c])) : null; };
-    return { k, fonte: 'historico', entrou: soma('entrou'), saiu: soma('saiu'), comTransf: h.some(faltaDescontar) };
-  }
+  const lotes = extratosDo(k), mao = temMao(k), tem = temExtrato(k);
+  const hs = mao ? [] : data.historico.filter((x) => x.k === k && !x.cartao && (x.entrou != null || x.saiu != null) && !lotes.some((y) => y.banco === idHist({ ...x, k: '' })));
+  const l = hs.map(semSeu), soma = (c) => { const v = l.filter((x) => x[c] != null); return v.length ? round2(sum(v, (x) => x[c])) : null; };
+  if (hs.length && !tem) return { k, fonte: 'historico', entrou: soma('entrou'), saiu: soma('saiu'), comTransf: hs.some(faltaDescontar), hs };
   const s = stats(k);
-  return { k, fonte: temExtrato(k) || s.renda || s.spent ? 'extrato' : '', entrou: s.renda, saiu: s.spent, comTransf: false };
+  return { k, fonte: hs.length ? 'misto' : tem || s.renda || s.spent ? 'extrato' : '', entrou: round2(s.renda + (soma('entrou') || 0)), saiu: round2(s.spent + (soma('saiu') || 0)), comTransf: hs.some(faltaDescontar), hs, soLote: tem && !mao };
 }
-/** Soma dos meses. Com o ano todo, entra também o banco que só tem o total do ano, se nenhum mês do ano tiver extrato. */
+/** Soma dos meses. Com o ano todo, entra também o banco que só tem o total do ano, se nenhum mês do ano foi anotado à mão nem veio do extrato dele. */
 function somaPeriodo(l, ano) {
-  const anual = !ano || l.some((m) => m.fonte === 'extrato') ? [] : bancosDoAno(ano).filter((b) => !b.cartao && b.ano && (b.ano.entrou != null || b.ano.saiu != null) && !b.meses.some((x) => x.entrou != null || x.saiu != null)).map((b) => b.ano);
-  const todos = l.filter((m) => m.fonte).concat(anual.map(semSeu)), T = { ks: l.map((m) => m.k), anual, hist: l.filter((m) => m.fonte === 'historico'), entrou: round2(sum(todos, (m) => m.entrou)), saiu: round2(sum(todos, (m) => m.saiu)) };
+  const anual = !ano || l.some((m) => m.fonte === 'extrato' && !m.soLote) ? [] : bancosDoAno(ano).filter((b) => !b.cartao && !data.extratos.some((x) => x.banco === b.id && +x.de.slice(0, 4) <= ano && +x.ate.slice(0, 4) >= ano) && b.ano && (b.ano.entrou != null || b.ano.saiu != null) && !b.meses.some((x) => x.entrou != null || x.saiu != null)).map((b) => b.ano);
+  const todos = l.filter((m) => m.fonte).concat(anual.map(semSeu)), T = { ks: l.map((m) => m.k), anual, hist: l.filter((m) => m.hs.length), entrou: round2(sum(todos, (m) => m.entrou)), saiu: round2(sum(todos, (m) => m.saiu)) };
   T.sobrou = round2(T.entrou - T.saiu); T.comTransf = T.hist.some((m) => m.comTransf) || anual.some(faltaDescontar);
   return T;
 }
@@ -204,7 +206,7 @@ function somaPeriodo(l, ano) {
 /* ─── Descontar as transferências entre contas da pessoa ───────────── */
 /** Os registros que estão entrando na soma do período, um por linha, com quanto foi transferência. */
 function openDescontar(de, ate, ano) {
-  const l = somaPeriodo(Array.from({ length: monthsBetween(de, ate) + 1 }, (_, i) => mesTotal(shiftKey(de, i))), +ano || 0), hs = data.historico.filter((h) => !h.cartao && (h.entrou != null || h.saiu != null) && (l.hist.some((m) => m.k === h.k) || l.anual.includes(h))).sort((a, b) => a.k.localeCompare(b.k) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  const l = somaPeriodo(Array.from({ length: monthsBetween(de, ate) + 1 }, (_, i) => mesTotal(shiftKey(de, i))), +ano || 0), hs = l.hist.flatMap((m) => m.hs).concat(l.anual).sort((a, b) => a.k.localeCompare(b.k) || a.nome.localeCompare(b.nome, 'pt-BR'));
   const campo = (h, c, t) => (h[c] == null ? '<span></span>' : `<label><span>${t} ${money(h[c])}</span><span class="input-wrap"><span class="prefix">R$</span><input class="input" name="${c}Seu" inputmode="decimal" placeholder="0,00" value="${h[c + 'Seu'] == null ? '' : moneyInput(h[c + 'Seu'])}" aria-label="Transferências no que ${c} em ${esc(quandoHist(h.k))}, ${esc(h.nome)}"></span></label>`);
   openModal({ id: 'descontar', title: 'Descontar transferências', sub: 'Quanto de cada valor foi dinheiro seu mudando de conta', width: 520, body: `<form data-form="descontar" id="descontarForm" autocomplete="off" novalidate>${hs.map((h) => `<div class="desconta" data-id="${esc(h.id)}"><b>${esc(quandoHist(h.k)).replace(/^./, (a) => a.toUpperCase())}<small>${esc(h.nome)}</small></b>${campo(h, 'entrou', 'Entrou')}${campo(h, 'saiu', 'Saiu')}</div>`).join('')}</form>`,
     foot: '<button type="button" class="btn btn-ghost" data-close>Cancelar</button><button type="submit" class="btn btn-primary" form="descontarForm">Salvar</button>' });

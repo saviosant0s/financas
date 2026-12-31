@@ -55,6 +55,20 @@ function dadosDemo() {
   const mov = (n, de, para, v, desc = '') => ({ id: id++, date: somaDias(hoje, n), de, para, val: v, desc, ...(de && para ? { cof: true } : {}) });
   d.transf = [mov(-118, '', 'ctdemo2', 120), mov(-86, '', 'ctdemo2', 150, 'Encomenda grande'), mov(-61, 'ctdemo2', '', 90, 'Passagem de ida'), mov(-40, 'ctdemo0', 'ctdemo2', 150), mov(-9, 'ctdemo0', 'ctdemo2', 80), mov(-30, '', 'ctdemo3', 60),
     mov(-145, '', 'ctdemo4', 600), mov(-82, '', 'ctdemo4', 300), mov(-24, 'ctdemo0', 'ctdemo4', 200)];
+  // Pix para algumas pessoas, já com apelido e categoria
+  const gente = [['Mãe', 'LUCIA EXEMPLO DE SOUZA', 'Presentes e ajuda', 'D', [[-128, 60], [-71, 80], [-38, 50], [-11, 70]]], ['Mercearia do Beco', 'MERCEARIA BECO LTDA', 'Mercado', 'N', [[-96, 23.5], [-66, 31], [-47, 18.9], [-19, 27.4], [-6, 35.2]]], ['Bia da faculdade', 'BEATRIZ EXEMPLO LIMA', 'Lazer', 'D', [[-52, 45], [-24, 30]]]];
+  d.pessoas = gente.map(([nome, banco, cat, tipo, l]) => {
+    const p = { id: 'q' + digital(idNome(banco)), nome, nomes: [{ id: idNome(banco), nome: semGrito(banco) }], cat };
+    l.forEach(([n, v]) => {
+      const date = somaDias(hoje, n), k = date.slice(0, 7);
+      if (!d.db[k]) return;
+      let c = d.db[k].find((x) => x.cat === cat);
+      if (!c) d.db[k].push(c = { id: id++, cat, tipo, plan: null, fixa: false, transactions: [] });
+      c.transactions.push({ id: id++, desc: semGrito(banco), val: v, date, conta: 'ctdemo0', quem: p.id });
+    });
+    return p;
+  });
+  { const p = d.pessoas[2], date = somaDias(hoje, -17); if (d.rendas[date.slice(0, 7)]) d.rendas[date.slice(0, 7)].push({ id: id++, desc: p.nomes[0].nome, val: 22.5, date, cat: 'Reembolso', conta: 'ctdemo0', quem: p.id }); }
   const prazo = shiftKey(k0, 8);
   d.objetivos = [
     { id: id++, nome: 'Reserva de emergência', total: 3000, tenho: 1350, prio: 'Alta', status: 'Nao comprado', meses: [], pagamentos: {}, aportes: {}, prazo },

@@ -1057,3 +1057,24 @@ i.antes, i.resto { --cor: var(--o); }
   .gr.muitas:not(.demais) .gr-c { display: inline; }
   .gr.muitas .gr-area { padding: 0 8%; }
 }
+
+/* ─── Extrato do banco, destinatários e manutenção ─────────────────── */
+.ex-quando { margin: 4px 0 8px; font-size: 16px; color: var(--text-2); }
+.ex-op { cursor: pointer; }
+.ex-op input { width: 24px; height: 24px; flex: none; accent-color: var(--accent); }
+.ex-op .nome small { white-space: normal; line-height: 1.3; }
+.ex-op.total { margin-top: 6px; }
+.ex-sec { margin-top: 4px; }
+.ex-sec > summary > span:first-child { flex: 1; min-width: 0; }
+.ex-sec > summary .lado { font-weight: 400; color: var(--text-3); }
+.ex-para { display: grid; gap: 6px; justify-items: end; min-width: 0; }
+.ex-para .input { width: 100%; }
+.ex-para .chip { min-height: 38px; }
+.quem-cat { margin-top: 16px; }
+.quem-lista { margin-top: 8px; }
+.quem-lista .val small.pos { color: var(--pos); }
+.reclas:has(+ .ex-sec), .ex-sec .reclas:last-child, .ex-sec .linha:last-child { border-bottom: 0; }
+.toolbar select.quem-per { flex: 0 0 122px; }
+[data-quem-lista] > .duo:first-child { margin-top: 10px; }
+@media (max-width: 380px) { .ex-para .input { padding-left: 12px; padding-right: 32px; } }
+.settings-actions + .section-label { margin-top: 18px; }

@@ -51,9 +51,9 @@ function grafMesHTML() {
   const cols = l.map((x) => ({ k: x.k, vazio: !x.fonte, v: [{ val: x.entrou, cls: `entrou ${x.fonte === 'historico' ? 'h' : ''}` }, { val: x.saiu, cls: `saiu ${x.fonte === 'historico' ? 'h' : ''}` }], fala: `${mesFalado(x.k)}: entrou ${x.entrou == null ? 'não sei' : fmt(x.entrou)}, saiu ${x.saiu == null ? 'não sei' : fmt(x.saiu)}` }));
   const cab = `<div class="section-head"><h2 class="section-title">Entrou e saiu, mês a mês</h2></div>
     <div class="toolbar">${segGraf('gr-per', [['6', '6 meses'], ['12', '12 meses'], ['ano', 'Ano']], g.per, 'Período')}${ano ? `<span class="gr-ano"><button class="icon-btn" data-act="gr-ano" data-v="-1" aria-label="Ano anterior">${icon('chev-l')}</button><b>${ano}</b><button class="icon-btn" data-act="gr-ano" data-v="1" aria-label="Próximo ano">${icon('chev-r')}</button></span>` : ''}</div>`;
-  if (!com.length && !T.anual.length) return `${cab}<p class="gr-nada">Sem dados ${ano ? `em ${ano}` : 'neste período'}. Anote o que entra e o que sai, ou o histórico do banco em O ano.</p>`;
+  if (!com.length && !T.anual.length) return `${cab}<p class="gr-nada">Sem dados ${ano ? `em ${ano}` : 'neste período'}. Traga o extrato do banco ou anote o que entra e o que sai.</p><button class="btn btn-secondary btn-sm" data-act="open-import" data-tab="file">Trazer extrato</button>`;
   const nada = (v, cls = '') => (v == null ? '<span class="muted">não sei</span>' : money(v, cls)), sobrou = m.entrou != null && m.saiu != null ? round2(m.entrou - m.saiu) : null;
-  const ler = `<div><b>${mesTitulo(m.k)}</b>${m.fonte === 'extrato' ? `<button class="link-btn" data-act="ir-extrato" data-k="${m.k}">Ver extrato</button>` : m.fonte ? '<span class="muted">do histórico do banco</span>' : ''}</div><div>${!m.fonte ? '<span class="muted">sem dados</span>' : `<span>entrou ${nada(m.entrou)}</span><span>saiu ${nada(m.saiu)}</span>${sobrou == null ? '' : `<span>${sobrou < 0 ? 'faltou' : 'sobrou'} ${money(Math.abs(sobrou), sobrou < 0 ? 'neg' : '')}</span>`}`}</div>`;
+  const ler = `<div><b>${mesTitulo(m.k)}</b>${m.fonte === 'extrato' ? `<button class="link-btn" data-act="ir-extrato" data-k="${m.k}">Ver extrato</button>` : m.fonte === 'misto' ? `<span class="muted">extrato e histórico ${esc([...new Set(m.hs.map((h) => h.nome))].join(' e '))}</span>` : m.fonte ? '<span class="muted">do histórico do banco</span>' : ''}</div><div>${!m.fonte ? '<span class="muted">sem dados</span>' : `<span>entrou ${nada(m.entrou)}</span><span>saiu ${nada(m.saiu)}</span>${sobrou == null ? '' : `<span>${sobrou < 0 ? 'faltou' : 'sobrou'} ${money(Math.abs(sobrou), sobrou < 0 ? 'neg' : '')}</span>`}`}</div>`;
   return `${cab}${totaisHTML(T)}
     <div class="gr-ler" aria-live="polite">${ler}</div>
     ${colunasHTML({ id: 'mes', cols, sel: g.sel, nome: 'Entrou e saiu, mês a mês' })}
@@ -65,8 +65,8 @@ const totaisHTML = (T) => `<div class="duo tres"><div><span>Entrou</span><b>${mo
 /** De onde vieram os números que não são do extrato, e o caminho para descontar as transferências. */
 function notaHistHTML(T, ano) {
   if (!T.hist.length && !T.anual.length) return '';
-  const n = T.hist.length, quem = [n ? `${plural(n, 'mês vem', 'meses vêm')} do histórico do banco` : '', T.anual.length ? `${T.anual.map(nomeHist).map(esc).join(' e ')} só ${T.anual.length === 1 ? 'tem' : 'têm'} o total do ano` : ''].filter(Boolean).join(' e ');
-  return `<div class="gr-nota"><p>${quem}.${T.comTransf ? ' Inclui transferências entre contas suas.' : ''}</p><button class="link-btn" data-act="hist-descontar" data-de="${T.ks[0]}" data-ate="${T.ks[T.ks.length - 1]}" data-ano="${ano || ''}">${T.comTransf ? 'Descontar transferências' : 'Transferências descontadas'}</button></div>`;
+  const n = T.hist.length, so = T.hist.filter((m) => m.fonte === 'historico').length, quem = [so ? `${plural(so, 'mês vem', 'meses vêm')} do histórico do banco` : '', n > so ? `${plural(n - so, 'mês soma', 'meses somam')} o histórico de um banco sem extrato` : '', T.anual.length ? `${T.anual.map(nomeHist).map(esc).join(' e ')} só ${T.anual.length === 1 ? 'tem' : 'têm'} o total do ano` : ''].filter(Boolean).join(', ');
+  return `<div class="gr-nota"><p>${quem}.${T.comTransf ? ' Inclui transferências entre contas suas.' : ''}</p><button class="link-btn" data-act="open-import" data-tab="file">Trazer o extrato</button> <button class="link-btn" data-act="hist-descontar" data-de="${T.ks[0]}" data-ate="${T.ks[T.ks.length - 1]}" data-ano="${ano || ''}">${T.comTransf ? 'Descontar transferências' : 'Transferências descontadas'}</button></div>`;
 }
 
 /* ─── 2. Categorias, este mês e o anterior ─────────────────────────── */
@@ -123,6 +123,7 @@ function grafCompHTML() {
 /* ─── Ligações com a página ────────────────────────────────────────── */
 function abrirMesGraf(id, k) {
   if (id === 'catver') { if (catVer.k !== k) { catVer.k = k; refreshCatVer(); const b = $(`[data-catver] [data-k="${k}"].gr-col`); if (b) b.focus({ preventScroll: true }); } return; }
+  if (id === 'quem') { quemVer.k = quemVer.k === k ? '' : k; refreshQuem(); return; }
   if (gr[id].sel === k) return;
   gr[id].sel = k; pintarGraf(id);
 }
@@ -133,10 +134,10 @@ Object.assign(ACTIONS, {
   'gr-cat-mes': (el) => { gr.cat.k = shiftKey(gr.cat.k || currentKey(), +el.dataset.v); pintarGraf('cat'); },
   'gr-cat-tudo': () => { gr.cat.tudo = !gr.cat.tudo; pintarGraf('cat'); },
   'gr-n': (el) => { gr.comp.n = +el.dataset.v; pintarGraf('comp'); },
-  'ir-graficos': () => go('graficos')
+  'ir-graficos': () => { closeAllModals(); go('graficos'); }
 });
 // No computador, passar por cima de um mês já mostra os valores dele. Dentro da categoria não: lá o mês também troca a lista
 document.addEventListener('pointerover', (e) => {
   const c = e.pointerType === 'mouse' && e.target.closest && e.target.closest('.gr-col');
-  if (c && c.dataset.gr !== 'catver') abrirMesGraf(c.dataset.gr, c.dataset.k);
+  if (c && !['catver', 'quem'].includes(c.dataset.gr)) abrirMesGraf(c.dataset.gr, c.dataset.k);
 });

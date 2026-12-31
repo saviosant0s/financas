@@ -120,6 +120,8 @@ const LUGARES = [
   [/\bcoco bambu\b/, 'Coco Bambu'], [/\bmc\s?donald/, "McDonald's"], [/\bburger king\b|\bbk brasil\b/, 'Burger King']
 ];
 function lugarDe(t) {
+  const p = t.quem && pessoaById(t.quem);
+  if (p) return { id: 'quem:' + p.id, nome: p.nome };
   const n = norm(t.desc).replace(/[*_]/g, ' ');
   for (const [re, nome] of LUGARES) if (re.test(n)) return { id: norm(nome), nome };
   const mk = merchantKey(t.desc || '');
@@ -128,6 +130,8 @@ function lugarDe(t) {
 }
 /** Nome para mostrar: "IFD*IFOOD CLUB" vira iFood e "DROGARIA SAO JORGE" perde o grito. */
 function nomeTx(t) {
+  const p = nomeQuem(t);
+  if (p) return p;
   const d = str(t.desc);
   if (!d) return t.cat;
   const n = norm(d).replace(/[*_]/g, ' ');
@@ -145,7 +149,7 @@ function raioX(k, modo) {
     if (c.tipo === 'P' || isNeutral(c.tipo)) return;
     if (c.fixa) { fixas += txTotal(c); return; }
     c.transactions.forEach((t) => {
-      const l = modo === 'cat' ? { id: norm(c.cat), nome: c.cat } : lugarDe({ desc: t.desc, cat: c.cat });
+      const l = modo === 'cat' ? { id: norm(c.cat), nome: c.cat } : lugarDe({ ...t, cat: c.cat });
       const e = m.get(l.id) || { ...l, val: 0, n: 0, tipo: c.tipo, txs: [] };
       e.val = round2(e.val + t.val); e.n++; e.txs.push({ ...t, catId: c.id, cat: c.cat, tipo: c.tipo });
       m.set(l.id, e); total += t.val;

@@ -56,7 +56,7 @@ function criarCat(nome, tipo) { soltarNome(nome); const c = garantirItem(nome); 
 /** Troca o nome em tudo que não é lançamento: regras, contas de todo mês, compras parceladas e combinados. */
 function trocarNoResto(de, para, tipo) {
   const n = norm(de), u = usoDe(de);
-  u.regras.forEach((r) => { r.cat = para; });
+  u.regras.concat(data.pessoas.filter((p) => norm(p.cat) === n)).forEach((r) => { r.cat = para; });
   u.recs.concat(u.compras).forEach((r) => { r.cat = para; if (tipo !== undefined) r.tipo = tipo; });
   Object.values(data.combinados).forEach((l) => {
     const x = l.find((y) => norm(y.cat) === n), ja = x && l.find((y) => y !== x && norm(y.cat) === norm(para));
@@ -118,7 +118,8 @@ function moverTxs(l, para, lembrar) {
     limparCatVazia(k, c);
     // A conta de todo mês e a compra parcelada vão junto: as próximas têm que cair no mesmo lugar
     [t.rec && data.recorrentes.find((r) => r.id === t.rec), t.compra && compraById(t.compra)].forEach((r) => { if (r) { r.cat = nome; r.tipo = tipo; } });
-    if (lembrar) rememberRule(t.desc, 'out', nome);
+    const p = lembrar && pessoaById(t.quem);
+    if (p) p.cat = nome; else if (lembrar) rememberRule(t.desc, 'out', nome);
   });
 }
 /** Desfaz uma junção antiga: volta o que veio de lá, com o tipo que tinha. */
@@ -139,6 +140,7 @@ function apagarCatVazia(nome) {
   if (u.txs.length || u.recs.length || u.compras.length) return false;
   u.linhas.forEach(({ k, c }) => { data.db[k] = cats(k).filter((x) => x !== c); if (!data.db[k].length) delete data.db[k]; });
   data.regras = data.regras.filter((r) => !u.regras.includes(r));
+  data.pessoas.forEach((p) => { if (norm(p.cat) === n) p.cat = ''; });
   Object.keys(data.combinados).forEach((k) => { data.combinados[k] = data.combinados[k].filter((x) => norm(x.cat) !== n); if (!data.combinados[k].length) delete data.combinados[k]; });
   data.categorias = data.categorias.filter((c) => norm(c.nome) !== n);
   return true;
@@ -299,7 +301,7 @@ function destinosHTML(fora, sel, vazio, nova = false) {
 /** Lançamentos juntos por lugar, do maior para o menor. */
 function porLugar(txs) {
   const m = new Map();
-  txs.forEach((x) => { const l = lugarDe({ desc: x.t.desc, cat: x.c.cat }); if (!m.has(l.id)) m.set(l.id, { id: l.id, nome: l.semNome ? 'Sem descrição' : l.nome, l: [], val: 0 }); const g = m.get(l.id); g.l.push(x); g.val = round2(g.val + x.t.val); });
+  txs.forEach((x) => { const l = lugarDe({ ...x.t, cat: x.c.cat }); if (!m.has(l.id)) m.set(l.id, { id: l.id, nome: l.semNome ? 'Sem descrição' : l.nome, l: [], val: 0 }); const g = m.get(l.id); g.l.push(x); g.val = round2(g.val + x.t.val); });
   return [...m.values()].sort((a, b) => b.val - a.val);
 }
 let levar = null;       // { nome, modo: 'juntar' | 'excluir', para, fica: Set de lugares que não vão, k: mês dos Limites de onde veio }

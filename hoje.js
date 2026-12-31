@@ -122,7 +122,7 @@ function dinheiroDoDiaHTML(d) {
   }
   const MAX = 4;
   return `<div class="ag-bloco"><div class="card-head" style="margin:0"><div class="section-label" style="margin:0">Gastos</div>${saiu.length ? `<b>${money(sum(saiu, (t) => t.val))}</b>` : ''}</div>
-    ${entrou.map((e) => `<div class="linha" data-act="open-income" role="button" tabindex="0"><span class="nome">${esc(e.desc || 'Entrada')}</span><span class="val pos">+${money(e.val)}</span></div>`).join('')}
+    ${entrou.map((e) => `<div class="linha" data-act="open-income" role="button" tabindex="0"><span class="nome">${esc(nomeQuem(e) || e.desc || 'Entrada')}</span><span class="val pos">+${money(e.val)}</span></div>`).join('')}
     ${saiu.slice(0, MAX).map((t) => txRowHTML(t, k)).join('')}${saiu.length > MAX ? `<button class="link-btn" data-act="go-tx">Mais ${saiu.length - MAX}</button>` : ''}</div>`;
 }
 

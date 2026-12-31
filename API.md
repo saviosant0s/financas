@@ -52,7 +52,7 @@ Onde aparece `{id}`, vale o id ou o nome (`/contas/Nubank`).
 | `GET /investimentos` e `/investimentos/{id}` | Valor atual, aplicado, quanto rendeu e histórico. No Tesouro, também preço, taxa e quantidade |
 | `GET /recorrencias` | O que entra e sai todo mês, e se já aconteceu. `?mes=` |
 | `GET /mes-que-vem` | Quanto entra, quanto já está comprometido e quanto fica livre. `?mes=`. O comprometido soma as faturas e, à parte, `recorrenciasNosCartoes` |
-| `GET /movimentos` | Extrato do mês. `?mes=` |
+| `GET /movimentos` | Extrato do mês, com o `destinatario` de cada Pix que tem um. `?mes=` |
 | `GET /historico?ano=2026` | O que cada banco movimentou no ano, mês a mês. `?banco=` escolhe um |
 | `GET /tarefas` | Tarefas por fazer. `?feitas=1` traz as feitas |
 | `GET /categorias` | Suas categorias, com o tipo e os nomes antigos que levam a cada uma |

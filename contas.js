@@ -19,7 +19,7 @@ function movimentosDe(c) {
     if (t.de === c.id) l.push({ t, id: t.id, date: t.date, val: -t.val, outra: t.para, desc: t.desc, q: t.qs ? -t.qs : 0 });
     if (t.para === c.id) l.push({ t, id: t.id, date: t.date, val: t.val, outra: t.de, desc: t.desc, q: t.qe || 0 });
   });
-  Object.entries(data.rendas).forEach(([k, es]) => es.forEach((e) => { if (e.conta === c.id) l.push({ e, k, id: e.id, date: dia(e, k), val: e.val, desc: e.desc }); }));
+  Object.entries(data.rendas).forEach(([k, es]) => es.forEach((e) => { if (e.conta === c.id) l.push({ e, k, id: e.id, date: dia(e, k), val: e.val, desc: nomeQuem(e) || e.desc }); }));
   Object.entries(data.db).forEach(([k, cs]) => cs.forEach((cat) => cat.transactions.forEach((x) => { if (x.conta === c.id) l.push({ tx: x, k, cat, id: x.id, date: dia(x, k), val: -x.val, desc: x.desc }); })));
   l.sort((a, b) => a.date.localeCompare(b.date) || (b.ini ? 1 : 0) - (a.ini ? 1 : 0) || a.id - b.id);
   if (c.saldoBanco != null && c.tipo !== 'cartao') {
@@ -129,11 +129,13 @@ function viewDinheiro() {
   const bloco = (v, n, val, ic) => `<button data-act="ir" data-v="${v}"><span>${n}${icon(ic, 'i-sm')}</span><b>${val}</b></button>`;
   const linha = (v, n, ic, val) => `<button class="linha" data-act="ir" data-v="${v}">${icon(ic)}<span class="nome">${n}</span><span class="val">${val}</span>${icon('chev-r', 'i-sm')}</button>`;
   return `<div class="duo lugares">${bloco('contas', 'Contas', temConta ? money(r.contas) : 'Cadastrar', 'bank')}${bloco('cartoes', 'Cartões', cartoes().length ? money(fat) : 'Cadastrar', 'cartao')}${bloco('goals', 'Guardado', cofrinhos().length ? money(r.guardado) : 'Começar', 'coins')}${bloco('invest', 'Investimentos', investimentos().length ? money(r.investido) : 'Começar', 'trend-up')}</div>
-    <div class="destinos">${linha('proximo', 'Mês que vem', 'calendar', prox.entra ? `${livre < 0 ? 'faltam' : 'livres'} ${money(Math.abs(livre))}` : prox.sai ? `saem ${money(prox.sai)}` : '')}${linha('todomes', 'Todo mês', 'repeat', falta1 ? `faltam ${money(falta1)}` : '')}${linha('budget', 'Limites', 'wallet', s.plan ? `${fmtPct((s.spent / s.plan) * 100)} usado` : '')}${linha('raiox', 'Onde gastei', 'raiox', rx ? esc(rx.nome) : '')}${linha('graficos', 'Gráficos', 'chart', '')}${linha('categorias', 'Categorias', 'tag', '')}${linha('tx', 'Extrato', 'list', s.spent ? `saiu ${money(s.spent)}` : '')}${linha('reports', 'O ano', 'clock', '')}</div>`;
+    <div class="destinos">${linha('proximo', 'Mês que vem', 'calendar', prox.entra ? `${livre < 0 ? 'faltam' : 'livres'} ${money(Math.abs(livre))}` : prox.sai ? `saem ${money(prox.sai)}` : '')}${linha('todomes', 'Todo mês', 'repeat', falta1 ? `faltam ${money(falta1)}` : '')}${linha('budget', 'Limites', 'wallet', s.plan ? `${fmtPct((s.spent / s.plan) * 100)} usado` : '')}${linha('raiox', 'Onde gastei', 'raiox', rx ? esc(rx.nome) : '')}${linha('graficos', 'Gráficos', 'chart', '')}${linha('categorias', 'Categorias', 'tag', '')}${linha('destinatarios', 'Destinatários', 'pessoa', '')}${linha('tx', 'Extrato', 'list', s.spent ? `saiu ${money(s.spent)}` : '')}${linha('reports', 'O ano', 'clock', '')}</div>`;
 }
 
 /* ─── Contas ───────────────────────────────────────────────────────── */
-const nomeTransf = (t) => (t.aj ? `Ajuste em ${contaNome(t.para || t.de)}` : `${contaNome(t.de) || 'Fora do app'} para ${contaNome(t.para) || 'fora do app'}`);
+/** Veio do extrato e só diz um lado: vale o nome que o banco escreveu. */
+const deUmLado = (t) => !t.aj && !!t.desc && !(contaById(t.de) && contaById(t.para));
+const nomeTransf = (t) => (deUmLado(t) ? nomeQuem(t) || t.desc : t.aj ? `Ajuste em ${contaNome(t.para || t.de)}` : `${contaNome(t.de) || 'Fora do app'} para ${contaNome(t.para) || 'fora do app'}`);
 function viewContas() {
   const k = ui.month, contas = data.contas.filter((c) => c.tipo === 'conta');
   if (!contas.length) {
@@ -144,8 +146,8 @@ function viewContas() {
   const tfs = data.transf.filter((t) => (t.date || '').slice(0, 7) === k).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.id - a.id);
   return `<div class="duo"><div><span>Hoje</span><b class="${r.contas < 0 ? 'neg' : ''}">${money(r.contas)}</b></div><button data-act="proj-ver"><span>Em ${fmtDateShort(ate)}${icon('chev-r', 'i-sm')}</span><b class="${p.final < 0 ? 'neg' : ''}">${money(p.final)}</b></button></div>
     <div style="margin-top:14px">${linhas}</div>
-    <div class="toolbar"><button class="btn btn-secondary btn-sm" data-act="conta-new">Nova conta</button><button class="btn btn-secondary btn-sm" data-act="transfer">Transferir</button></div>
-    ${tfs.length ? `<details class="mais section" data-lembrar="transf" ${ui.transfAberta ? 'open' : ''}><summary>Transferências de ${esc(monthName(k).toLowerCase())}${icon('chev-d')}</summary>${tfs.map((t) => `<button class="linha" data-act="tf-edit" data-id="${t.id}"><span class="nome">${esc(nomeTransf(t))}<small>${esc([fmtDay(t.date), t.desc].filter(Boolean).join(', '))}</small></span><span class="val">${money(t.val)}</span></button>`).join('')}</details>` : ''}`;
+    <div class="toolbar"><button class="btn btn-secondary btn-sm" data-act="conta-new">Nova conta</button><button class="btn btn-secondary btn-sm" data-act="transfer">Transferir</button><button class="btn btn-secondary btn-sm" data-act="open-import" data-tab="file">Trazer extrato</button></div>
+    ${tfs.length ? `<details class="mais section" data-lembrar="transf" ${ui.transfAberta ? 'open' : ''}><summary>Transferências de ${esc(monthName(k).toLowerCase())}${icon('chev-d')}</summary>${tfs.map((t) => `<button class="linha" data-act="tf-edit" data-id="${t.id}"><span class="nome">${esc(nomeTransf(t))}<small>${esc([fmtDay(t.date), deUmLado(t) ? '' : t.desc].filter(Boolean).join(', '))}</small></span><span class="val">${money(t.val)}</span></button>`).join('')}</details>` : ''}`;
 }
 function contaCorpoHTML(c) {
   const v = contaValor(c), ate = projAte(), p = projecao(ate, c);
@@ -296,6 +298,7 @@ function editarTransf(id) {
   const a = contaById(t.de), b = contaById(t.para);
   if (t.fat && ehCartao(t.para)) openPagarFatura(t.para, t.fat, id);
   else if (a && b) openTransfer({ id });
+  else if ((a || b).tipo === 'conta' && !t.aj) openTransfSolta(t);
   else openCofreMov((a || b).id, !!a, t);
 }
 

@@ -134,8 +134,8 @@ const LER = {
   },
   movimentos: (_, q) => {
     const k = lerMes(q.mes), s = stats(k);
-    return { mes: k, entrou: s.renda, saiu: s.spent, movimentos: allTx(k).map((t) => ({ id: `g${t.id}`, tipo: 'saida', data: t.date || null, nome: nomeTx(t), valor: t.val, categoria: t.cat, conta: nomeConta(t.conta), parcela: t.parc || null }))
-      .concat(incomes(k).map((e) => ({ id: `e${e.id}`, tipo: 'entrada', data: e.date || null, nome: e.desc, valor: e.val, categoria: e.cat || null, conta: nomeConta(e.conta), parcela: null }))).sort((a, b) => (b.data || '').localeCompare(a.data || '')) };
+    return { mes: k, entrou: s.renda, saiu: s.spent, movimentos: allTx(k).map((t) => ({ id: `g${t.id}`, tipo: 'saida', data: t.date || null, nome: nomeTx(t), valor: t.val, categoria: t.cat, conta: nomeConta(t.conta), parcela: t.parc || null, destinatario: nomeQuem(t) || null }))
+      .concat(incomes(k).map((e) => ({ id: `e${e.id}`, tipo: 'entrada', data: e.date || null, nome: nomeQuem(e) || e.desc, valor: e.val, categoria: e.cat || null, conta: nomeConta(e.conta), parcela: null, destinatario: nomeQuem(e) || null }))).sort((a, b) => (b.data || '').localeCompare(a.data || '')) };
   },
   tarefas: (_, q) => ({ tarefas: data.tarefas.filter((t) => (q.feitas === '1' ? t.feita : !t.feita)).sort((a, b) => (q.feitas === '1' ? b.feita.localeCompare(a.feita) || b.id - a.id : ordemTarefa(a, b))).slice(0, clamp(Math.round(+q.limite || 200), 1, 1000)).map(tarefaParaFora) }),
   historico: (_, q) => {
