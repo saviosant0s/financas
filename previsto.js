@@ -117,9 +117,9 @@ function alternarRec(id, k) {
   undoToast(fez ? `${o.r.desc} voltou para previsto` : `${o.r.desc}: ${fmt(o.r.val)} ${o.r.kind === 'in' ? 'entraram' : 'pagos'}`, snap);
 }
 function recLinhaHTML(o, lado = '') {
-  const { r, k } = o, ok = !!o.real, conta = contaNome(r.conta);
+  const { r, k } = o, ok = !!o.real, sub = [lado ? '' : recFalada(r), contaNome(r.conta)].filter(Boolean).join(', ');
   return `<div class="tarefa ${ok || o.pulo ? 'feita' : ''}"><button class="quadro" data-act="rec-ok" data-id="${esc(r.id)}" data-k="${k}" aria-pressed="${ok}" aria-label="${ok ? 'Desmarcar' : r.kind === 'in' ? 'Marcar que entrou' : 'Marcar como paga'}: ${esc(r.desc)}"><i>${icon('check')}</i></button>
-    <button class="txt" data-act="rec-ver" data-id="${esc(r.id)}" data-k="${k}">${esc(r.desc)}<small>${esc([recFalada(r), conta].filter(Boolean).join(', '))}</small></button>
+    <button class="txt" data-act="rec-ver" data-id="${esc(r.id)}" data-k="${k}">${esc(r.desc)}${sub ? `<small>${esc(sub)}</small>` : ''}</button>
     <span class="lado ${lado ? 'atraso' : 'valor'} ${r.kind === 'in' && !lado ? 'pos' : ''}">${o.pulo ? 'não veio' : `${lado ? lado + ', ' : ''}${r.kind === 'in' ? '+' : ''}${money(ok ? o.real.val : r.val)}`}</span></div>`;
 }
 
@@ -133,7 +133,7 @@ function viewTodoMes() {
   const entra = oc.filter((o) => o.r.kind === 'in'), sai = oc.filter((o) => o.r.kind === 'out');
   const tE = sum(entra, v), tS = round2(sum(sai, v) + sum(fixas, (f) => (f.ok ? f.pago || f.plan || 0 : Math.max(f.plan || 0, f.pago))));
   const resta = round2(sum(sai.filter(falta), v) + sum(fixas.filter((f) => !f.ok), (f) => f.falta));
-  const lSai = sai.map((o) => ({ d: o.date, h: recLinhaHTML(o) })).concat(fixas.map((f) => ({ d: f.vence || '9', h: contaFixaHTML(f) }))).sort(porDia);
+  const lSai = sai.map((o) => ({ d: o.date, h: recLinhaHTML(o) })).concat(fixas.map((f) => ({ d: f.vence || '9', h: contaFixaHTML(f, '', true) }))).sort(porDia);
   const outras = data.recorrentes.filter((r) => !recNoMes(r, k)), carne = comprasDoCartao(null);
   const sec = (t, lado, l, kind) => `<section><div class="section-head"><h2 class="section-title">${t}</h2><span class="lado">${lado}</span></div>${l}<button class="link-btn" data-act="rec-nova" data-kind="${kind}">${icon('plus', 'i-sm')}${kind === 'in' ? 'Outra entrada' : 'Outra conta'}</button>${kind === 'out' ? `<button class="link-btn" data-act="compra-carne">${icon('plus', 'i-sm')}Boleto ou carnê</button>` : ''}</section>`;
   return `<div class="duo"><div><span>Entra em ${mes}</span><b>${money(tE)}</b></div><div><span>Sai em ${mes}</span><b>${money(tS)}</b></div></div>
@@ -234,7 +234,7 @@ async function deleteRec(id) {
 function previstoDoMes(k) {
   const cur = currentKey(), l = ocorrencias(k).filter(falta).map((o) => ({ kind: o.r.kind, val: isNeutral(o.r.tipo) ? 0 : o.r.val, d: o.date, h: recLinhaHTML(o, o.ate < todayISO() ? `dia ${+o.ate.slice(8)}` : '') }));
   if (k < cur) return l.sort((a, b) => a.d.localeCompare(b.d));
-  contasFixas(k).filter((f) => !f.ok && f.plan != null).forEach((f) => l.push({ kind: 'out', val: f.falta, d: f.vence || '9', h: contaFixaHTML(f, f.vence && f.vence < todayISO() ? `dia ${+f.vence.slice(8)}` : '') }));
+  contasFixas(k).filter((f) => !f.ok && f.plan != null).forEach((f) => l.push({ kind: 'out', val: f.falta, d: f.vence || '9', h: contaFixaHTML(f, f.vence && f.vence < todayISO() ? `dia ${+f.vence.slice(8)}` : '', true) }));
   parcelasFuturas().filter((p) => p.k === k).forEach((p) => l.push({ kind: 'out', val: p.val, d: p.date, h: parcelaPrevistaHTML(p.x.desc, `${p.i}/${p.x.n}`, p.val, contaNome(p.x.conta), `data-act="compra-ver" data-id="${esc(p.x.id)}" role="button" tabindex="0"`) }));
   importadasNoMes(k).forEach((p) => l.push({ kind: 'out', val: p.val, d: '8', h: parcelaPrevistaHTML(nomeTx({ desc: p.desc, cat: '' }), `${p.n + monthsBetween(p.k, k)}/${p.tot}`, p.val, contaNome(p.conta), '') }));
   return l.sort((a, b) => a.d.localeCompare(b.d));

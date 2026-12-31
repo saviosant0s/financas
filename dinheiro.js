@@ -73,9 +73,9 @@ function contasFixas(k) {
     };
   }).filter(Boolean);
 }
-function contaFixaHTML(f, extra = '') {
+function contaFixaHTML(f, extra = '', comDia = false) {
   return `<div class="tarefa ${f.ok ? 'feita' : ''}"><button class="quadro" data-act="conta-pagar" data-id="${f.id}" data-k="${f.k}" aria-pressed="${f.ok}" ${f.previa ? 'disabled' : ''} aria-label="${f.ok ? 'Desmarcar' : 'Marcar como paga'}: ${esc(f.cat)}"><i>${icon('check')}</i></button>
-    <button class="txt" ${f.previa ? 'disabled' : f.k !== ui.month ? `data-act="ag-dia" data-d="${f.vence}"` : `data-act="cat-tx" data-id="${f.id}"`}>${esc(f.cat)}</button>
+    <button class="txt" ${f.previa ? 'disabled' : f.k !== ui.month ? `data-act="ag-dia" data-d="${f.vence}"` : `data-act="cat-tx" data-id="${f.id}"`}>${esc(f.cat)}${comDia && f.vence && !extra ? `<small>dia ${+f.vence.slice(8)}</small>` : ''}</button>
     <span class="lado ${extra ? 'atraso' : 'valor'}">${extra ? extra + ', ' : ''}${f.plan != null || f.pago ? money(f.ok ? f.pago || f.plan : f.falta) : 'pôr valor'}</span></div>`;
 }
 /** Marcou como paga: o gasto entra sozinho no mês. Desmarcou: ele sai. */
