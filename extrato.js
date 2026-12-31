@@ -89,7 +89,7 @@ async function lerExtratos(files) {
   if (new Set(l.map((x) => x.qual).filter(Boolean)).size > 1 || new Set(l.map((x) => x.banco).filter(Boolean)).size > 1) throw new Error('São extratos de contas diferentes. Traga um banco de cada vez.');
   const banco = (l.find((x) => x.banco) || {}).banco || '', cs = data.contas.filter((c) => c.tipo === 'conta'), dela = banco ? cs.filter((c) => bancoDe(c) === banco) : cs.length === 1 ? cs : [];
   imp.ex = { arquivos: l, banco, semData: sum(l, (x) => x.semData), semSinal: l.some((x) => x.semSinal), manter: true, lembrar: true, hist: null, ver: {}, saldoNovo: '',
-    conta: dela.length === 1 ? dela[0].id : !dela.length && (banco || !cs.length) ? '__new' : '', nome: banco ? BANCOS[banco].nome : '' };
+    conta: dela.length === 1 ? dela[0].id : !dela.length && (banco || !cs.length) ? '__new' : '', nome: banco ? nomeDeConta(BANCOS[banco].nome) : '' };
   montarExtrato();
   return true;
 }
@@ -252,10 +252,13 @@ function escolherEx(g, v) {
 /* ─── Trazer ───────────────────────────────────────────────────────── */
 /** Mantém o saldo de hoje: o que o extrato mexeu sai do saldo que a conta tinha antes dele. */
 function segurarSaldo(c, antes) { if (!c || c.saldoBanco != null || c.inv) return; const d = round2(antes - contaSaldo(c).val); if (d) c.saldoIni = round2((c.saldoIni || 0) + d); }
+const contaComNome = (n) => data.contas.find((x) => norm(x.nome) === norm(n));
+/** Cartão ou cofrinho com o nome do banco não é a conta dele: ela ganha um nome próprio, e nada do extrato cai no cartão. */
+function nomeDeConta(n) { let x = str(n); while (contaComNome(x) && contaComNome(x).tipo !== 'conta') x = `Conta ${x}`; return x; }
 function gravarExtrato() {
   const ex = imp.ex, nova = ex.conta === '__new';
   let c = contaById(ex.conta), criou = false;
-  if (nova) { criou = !data.contas.some((x) => norm(x.nome) === norm(ex.nome)); c = createConta(ex.nome, 'conta'); ex.conta = c.id; }
+  if (nova) { const nome = nomeDeConta(ex.nome); criou = !contaComNome(nome); c = createConta(nome, 'conta'); ex.conta = c.id; }
   montarExtrato();                                            // refeito com a conta certa e com o que houver de novo no app
   const R = resumoExtrato(), lote = novoId('').slice(-6), antes = contaSaldo(c).val, feitos = new Set(), T = { g: 0, e: 0, t: 0, sem: 0 };
   R.l.forEach((i) => {
@@ -283,6 +286,7 @@ async function trazerExtrato() {
   if (ex.ocupado) return;
   if (!ex.conta) { $('#exConta').scrollIntoView({ block: 'center' }); markInvalid($('#exConta'), 'Escolha de que conta é o extrato'); return; }
   if (ex.conta === '__new' && !str(ex.nome)) return void markInvalid($('#exNome'), 'Dê um nome à conta');
+  if (ex.conta === '__new' && contaComNome(ex.nome)) return void markInvalid($('#exNome'), contaComNome(ex.nome).tipo === 'conta' ? 'Essa conta já existe. Escolha ela na lista' : `Já existe ${contaComNome(ex.nome).tipo === 'cartao' ? 'um cartão' : 'algo guardado'} com esse nome. Use outro, como ${nomeDeConta(ex.nome)}`);
   if (ex.conta === '__new' && str(ex.saldoNovo) && isNaN(parseMoney(ex.saldoNovo))) return void markInvalid($('#exSaldo'), 'Valor inválido');
   if (new Blob([snapshot()]).size + resumoExtrato().n * 220 > EXTRATO_MAX) return void toast('Sua conta está perto do limite de espaço. Traga menos meses de cada vez.', 'error');
   ex.ocupado = true; pintarPeImport();
