@@ -4,6 +4,52 @@
    verdade, um próximo passo por vez na tela Hoje e o "Como usar".
    ===================================================================== */
 
+/* ─── A tela de entrada ────────────────────────────────────────────── */
+/* O campo da cor da marca, um pedaço da tela Hoje montado com as peças do app e o muro do castelo na frente. */
+const semMovimento = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+const corCSS = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+function corDaBarra() { const m = $('meta[name="theme-color"]'); if (m) m.content = corCSS('--h'); }
+const PREVIA = { renda: 3100, sobra: 1282.9, gasto: 42.9 };
+function previaHTML(sobra, gastou) {
+  const h = todayISO(), k = currentKey(), t = (txt, feita) => tarefaHTML({ id: 0, txt, area: '', data: h, feita: feita ? h : '' });
+  const hab = (nome, alvo, n) => habHTML({ id: 0, nome, alvo, vezes: 7, log: { [h]: n } }, h);
+  const acao = (l, ic) => `<button type="button">${icon(ic)}${l}</button>`;
+  return `<div class="janela">
+    <div class="janela-topo"><b>Hoje</b><span>${esc(monthName(k))}</span></div>
+    <div class="sobra"><span class="lbl">Sobra em ${esc(monthName(k).toLowerCase())}${icon('chev-r', 'i-sm')}</span><span class="num">${fmt(sobra)}</span><span class="sub">${fmt(sobra / 16)} por dia</span>${paredeHTML(sobra / PREVIA.renda)}</div>
+    <div class="acoes">${acao('Gastei', 'menos')}${acao('Recebi', 'plus')}${acao('Fatura', 'file')}</div>
+    <div class="ag-semana">${semanaDe(h).map((x, i) => `<div class="ag-d ${x === h ? 'hoje' : ''}" aria-pressed="${x === h}"><span>${DIAS_CURTOS[i]}</span><b>${+x.slice(8)}</b>${i % 3 === 1 ? '<i class="ponto"></i>' : ''}</div>`).join('')}</div>
+    <div class="ag-dia">
+      ${gastou ? `<div class="linha novo"><span class="nome">iFood</span><span class="val">${fmt(PREVIA.gasto)}</span></div>` : ''}
+      ${contaFixaHTML({ id: 0, cat: 'Internet', k, ok: true, pago: 99.9, plan: 99.9, falta: 0 })}${temModulo('rotina') ? t('Marcar o dentista') + `<div class="habs">${hab('Beber água', 8, 5)}${hab('Ler um pouco', 1, 1)}${hab('Estudar', 1, 0)}</div>` : contaFixaHTML({ id: 0, cat: 'Luz', k, ok: false, pago: 0, plan: 180, falta: 180 })}
+    </div></div>`;
+}
+let entrada = [];           // relógios da cena
+/** Um gasto acontece uma vez, na frente da pessoa: o botão afunda, a sobra desce e o tijolo esvazia. */
+function pintarEntrada() {
+  limparEntrada();
+  corDaBarra();
+  const fim = PREVIA.sobra - PREVIA.gasto, el = $('#previa');
+  el.innerHTML = previaHTML(semMovimento() ? fim : PREVIA.sobra, semMovimento());
+  botaoGoogle();
+  if (semMovimento()) return;
+  el.classList.add('chegando');
+  entrada.push(setTimeout(() => { const b = $('.acoes button', el); if (b) b.classList.add('toque'); }, 1500), setTimeout(() => {
+    if (!el.firstChild) return;
+    el.classList.remove('chegando');
+    $('.acoes button', el).classList.remove('toque');
+    $('.ag-dia', el).insertAdjacentHTML('afterbegin', `<div class="linha novo"><span class="nome">iFood</span><span class="val">${fmt(PREVIA.gasto)}</span></div>`);
+    const t0 = performance.now(), num = $('.num', el), sub = $('.sub', el), tij = $$('.parede i', el), passo = (t) => {
+      const p = clamp((t - t0) / 650, 0, 1), v = PREVIA.sobra - PREVIA.gasto * (1 - (1 - p) ** 3), f = v / PREVIA.renda;
+      num.textContent = fmt(v); sub.textContent = `${fmt(v / 16)} por dia`;
+      tij.forEach((x, i) => x.style.setProperty('--f', clamp(f * 12 - i, 0, 1).toFixed(2)));
+      if (p < 1 && num.isConnected) requestAnimationFrame(passo);
+    };
+    requestAnimationFrame(passo);
+  }, 1750));
+}
+function limparEntrada() { entrada.forEach(clearTimeout); entrada = []; const el = $('#previa'); el.innerHTML = ''; el.classList.remove('chegando'); Marca.pintar(); }
+
 /** O castelo da marca sendo construído: 4 peças. */
 function obraSVG(n) {
   const peca = (i, forma) => (n >= i ? `<g class="${n === i ? 'nova' : ''}">${forma}</g>` : `<g opacity=".16">${forma.replace(/var\(--[^)]+\)/, 'currentColor')}</g>`);

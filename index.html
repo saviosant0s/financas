@@ -81,33 +81,17 @@
 
 <!-- ============================ LOGIN ============================ -->
 <div id="loginScreen" hidden>
-  <section class="login-art">
-    <div class="brand"><span class="brand-logo" data-logo></span><div><span data-marca-txt="nome"></span><small data-marca-txt="sub"></small></div></div>
-    <div class="login-hero">
-      <h1 data-marca-txt="chamada"></h1>
-    </div>
-    <div class="muro" aria-hidden="true">
-      <div class="camada l4" style="--peso:22"><span>Sobra</span></div>
-      <div class="camada l3" style="--peso:14"><span>Guardado</span></div>
-      <div class="camada l2" style="--peso:30"><span>Dia a dia</span></div>
-      <div class="camada l1" style="--peso:34"><span>Contas fixas</span></div>
-    </div>
+  <div class="brand"><span class="brand-logo" data-logo></span><div><span data-marca-txt="nome"></span><small data-marca-txt="sub"></small></div></div>
+  <h1 data-marca-txt="chamada"></h1>
+  <div class="ent-previa" id="previa" aria-hidden="true" inert></div>
+  <div class="ent-muro" aria-hidden="true"></div>
+  <section class="ent-entrar" aria-label="Entrar">
+    <div class="ent-google" id="gsiFallback"></div>
+    <button class="google-btn" id="googleBtn" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/></svg>Continuar com o Google</button>
+    <a class="ent-exemplo" href="?demo">Ver um exemplo pronto</a>
+    <div class="login-status" id="loginStatus" role="status" aria-live="polite"></div>
   </section>
-  <section class="login-side">
-    <div class="login-box">
-      <h2>Entre para começar</h2>
-      <button class="google-btn" id="googleBtn" type="button">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/></svg>
-        Entrar com Google
-      </button>
-      <div class="login-status" id="loginStatus" role="status" aria-live="polite"></div>
-      <div id="gsiFallback" style="display:flex;justify-content:center;margin-top:6px"></div>
-      <div class="login-legal">
-        <div><a href="?demo">Ver um exemplo pronto</a></div>
-        <div>Feito por <a data-autor target="_blank" rel="noopener"></a></div>
-      </div>
-    </div>
-  </section>
+  <footer class="ent-pe">Feito por <a data-autor target="_blank" rel="noopener"></a></footer>
 </div>
 
 <!-- ============================ APP ============================ -->
@@ -1138,22 +1122,27 @@ function loginStatus(msg, isError) {
   const el = $('#loginStatus');
   if (el) { el.textContent = msg || ''; el.style.color = isError ? 'var(--neg)' : ''; }
 }
-function startGoogleLogin() {
-  const cfg = getFbConfig();
+/** O botão do próprio Google abre a conta em um toque só. O nosso fica no lugar enquanto ele não carrega. */
+let googlePronto = false;
+function botaoGoogle(vez = 0) {
+  const box = $('#gsiFallback'), nosso = $('#googleBtn');
+  if ($('#loginScreen').hidden) return;
   if (typeof google === 'undefined' || !google.accounts || !google.accounts.id) {
-    loginStatus('O login do Google ainda não carregou. Verifique sua conexão e tente de novo.', true);
+    box.innerHTML = ''; nosso.hidden = false;
+    if (vez < 60) setTimeout(() => botaoGoogle(vez + 1), 250);
     return;
   }
-  loginStatus('Abrindo o Google…');
-  google.accounts.id.initialize({ client_id: cfg.clientId, callback: onGoogleCredential, auto_select: false, cancel_on_tap_outside: true });
-  google.accounts.id.prompt((n) => {
-    if (n.isNotDisplayed() || n.isSkippedMoment()) {
-      loginStatus('Clique no botão abaixo para continuar com o Google:');
-      const box = $('#gsiFallback');
-      box.innerHTML = '';
-      google.accounts.id.renderButton(box, { theme: document.documentElement.dataset.theme === 'dark' ? 'filled_black' : 'outline', size: 'large', shape: 'pill', text: 'continue_with', locale: 'pt-BR' });
-    }
-  });
+  if (!googlePronto) { google.accounts.id.initialize({ client_id: getFbConfig().clientId, callback: onGoogleCredential, auto_select: false }); googlePronto = true; }
+  // O Google não abre dentro do navegador do Instagram e parecidos
+  if (/Instagram|FBAN|FBAV|FB_IAB|musical_ly|TikTok/i.test(navigator.userAgent)) loginStatus('Se o Google não abrir por aqui, toque nos três pontinhos e escolha abrir no navegador.');
+  const larg = $('.ent-entrar').clientWidth, escala = 1.2;
+  box.innerHTML = '<div></div>';
+  google.accounts.id.renderButton(box.firstChild, { theme: 'outline', size: 'large', shape: 'rectangular', text: 'continue_with', logo_alignment: 'center', locale: 'pt-BR', width: Math.round(clamp(larg / escala, 200, 400)) });
+  nosso.hidden = true;
+}
+function startGoogleLogin() {
+  loginStatus('O login do Google ainda não carregou. Verifique sua conexão e tente de novo.', true);
+  botaoGoogle();
 }
 async function onGoogleCredential(response) {
   loginStatus('Entrando…');
@@ -1324,7 +1313,7 @@ function showScreen(which) {
   $('#bootScreen').hidden = true;
   $('#loginScreen').hidden = which !== 'login';
   $('#app').hidden = which !== 'app';
-  if (which === 'login') { $('#gsiFallback').innerHTML = ''; loginStatus(''); }
+  if (which === 'login') { loginStatus(''); pintarEntrada(); } else limparEntrada();
 }
 function renderAll() {
   if ($('#app').hidden) return;
@@ -2697,6 +2686,7 @@ function applyTheme() {
   const dark = pref === 'dark' || (pref === 'system' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
   Marca.tema(dark);
   if (!$('#app').hidden) { renderChrome(); if (ui.view === 'reports' && charts.length) renderReportCharts(); }
+  else if (!$('#loginScreen').hidden) corDaBarra();
 }
 function togglePrivacy(force) {
   const on = typeof force === 'boolean' ? force : !document.documentElement.classList.contains('privacy');
@@ -3946,7 +3936,8 @@ $('#backupInput').addEventListener('change', (e) => { const f = e.target.files[0
 $('#googleBtn').addEventListener('click', startGoogleLogin);
 window.addEventListener('popstate', () => setView(viewFromHash()));
 window.addEventListener('scroll', () => { $('#topbar').classList.toggle('scrolled', window.scrollY > 8); }, { passive: true });
-window.addEventListener('resize', closePopover);
+let larguraEntrada = innerWidth;
+window.addEventListener('resize', () => { closePopover(); if (!$('#loginScreen').hidden && innerWidth !== larguraEntrada) { larguraEntrada = innerWidth; botaoGoogle(); } });
 window.addEventListener('online', () => { if (fbUser && (pendingPush || !nuvem.lida)) pushNow(); });
 /** O app ficou aberto de um dia para o outro: "hoje" anda junto. */
 let diaAberto = todayISO();

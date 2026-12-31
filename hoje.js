@@ -19,7 +19,7 @@ function irParaDia(d) {
 /* ─── Quanto sobra ─────────────────────────────────────────────────── */
 /** A parede: 12 tijolos, os cheios são a parte do dinheiro que ainda está de pé. */
 function paredeHTML(fracao) {
-  return `<span class="parede" aria-hidden="true">${Array.from({ length: 12 }, (_, i) => `<i style="--f:${clamp(fracao * 12 - i, 0, 1).toFixed(2)}"></i>`).join('')}</span>`;
+  return `<span class="parede" aria-hidden="true">${Array.from({ length: 12 }, (_, i) => `<i style="--f:${clamp(fracao * 12 - i, 0, 1).toFixed(2)};--i:${i}"></i>`).join('')}</span>`;
 }
 function sobraHTML(k) {
   const c = camadasDoMes(k), s = c.s, atual = k === currentKey(), mes = esc(monthName(k).toLowerCase());
