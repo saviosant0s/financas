@@ -58,9 +58,10 @@ function obraSVG(n) {
 
 /* ─── Próximo passo na tela Hoje ───────────────────────────────────── */
 const PASSOS = [
-  { id: 'renda', txt: 'Diga quanto entra por mês', act: 'open-income', ok: () => Object.values(data.rendas).some((l) => l.length) },
-  { id: 'contas', txt: 'Ponha suas contas fixas', act: 'comeco-contas', ok: () => Object.values(data.db).some((l) => l.some((c) => c.fixa)) },
+  { id: 'renda', txt: 'Diga quanto entra por mês', act: 'open-income', ok: () => data.recorrentes.some((r) => r.kind === 'in') || Object.values(data.rendas).some((l) => l.length) },
+  { id: 'contas', txt: 'Ponha suas contas fixas', act: 'comeco-contas', ok: () => data.recorrentes.some((r) => r.kind === 'out') || Object.values(data.db).some((l) => l.some((c) => c.fixa)) },
   { id: 'gasto', txt: 'Anote o gasto de hoje', act: 'gastei', ok: () => Object.values(data.db).some((l) => l.some((c) => c.transactions.some((t) => !t.pg))) },
+  { id: 'cartao', txt: 'Cadastre seu cartão', act: 'cartao-novo', ok: () => cartoes().length > 0 },
   { id: 'fatura', txt: 'Traga a fatura do cartão', act: 'fatura', ok: () => false },
   { id: 'tarefa', txt: 'Ponha uma tarefa na agenda', act: 'agenda-tarefa', rotina: true, ok: () => data.tarefas.length > 0 },
   { id: 'habito', txt: 'Escolha um hábito', act: 'go-habitos', rotina: true, ok: () => data.habitos.length > 0 },
@@ -87,12 +88,18 @@ function openComeco(so) {
   pintarComeco();
 }
 const PERGUNTAS = [
-  { t: 'Quanto entra por mês?', html: () => `<div class="field"><input class="input input-money" name="val" inputmode="decimal" placeholder="R$ 0,00" aria-label="Quanto entra por mês" autofocus enterkeyhint="next"><span class="hint">Se muda todo mês, ponha o deste.</span></div>`,
+  { t: 'Quanto entra por mês?', html: () => `<div class="field"><input class="input input-money" name="val" inputmode="decimal" placeholder="R$ 0,00" aria-label="Quanto entra por mês" autofocus enterkeyhint="next"></div><div class="field"><label for="cmDia">Que dia cai? <span class="opt">(opcional)</span></label><input class="input" id="cmDia" name="dia" type="number" inputmode="numeric" min="1" max="31" placeholder="Ex.: 5"><span class="hint">Com o dia, ele aparece sozinho todo mês.</span></div>`,
     salvar: (f) => {
       if (!f.val.value.trim()) return true;
       const v = parseMoney(f.val.value), k = currentKey();
       if (!(v > 0)) return markInvalid(f.val, 'Informe um valor');
-      if (!incomes(k).length) data.rendas[k] = [{ id: newId(), desc: 'Entrada do mês', val: v }];
+      const dia = Math.round(+f.dia.value || 0);
+      if (dia < 0 || dia > 31) return markInvalid(f.dia, 'O dia vai de 1 a 31');
+      if (dia && !data.recorrentes.some((r) => r.kind === 'in')) {
+        const r = { id: novoId('rc'), kind: 'in', desc: 'Salário', val: v, cat: 'Salário', tipo: '', conta: '', dia, ini: k, fim: '', pulos: [] };
+        data.recorrentes.push(r);
+        if (!incomes(k).length && diaDaRec(r, k) <= todayISO()) confirmarRec(r, k, { date: diaDaRec(r, k) });       // já caiu neste mês
+      } else if (!incomes(k).length) data.rendas[k] = [{ id: newId(), desc: 'Entrada do mês', val: v }];
       return true;
     } },
   { t: 'Quais contas vêm todo mês?', html: () => `<div class="conta-cab" aria-hidden="true"><span></span><span>Valor</span><span>Dia</span></div><div id="comecoContas">${CONTAS_COMUNS.map(([n]) => contaLinhaHTML(n)).join('')}</div><button type="button" class="btn btn-secondary btn-sm" data-act="comeco-outra">Outra conta</button>`,
@@ -132,7 +139,7 @@ const perguntasDaqui = () => PERGUNTAS.filter((p) => !p.rotina || temModulo('rot
 function pintarComeco() {
   const l = perguntasDaqui(), p = l[comeco.passo], corpo = $('#m-comeco .modal-body'), pe = $('#m-comeco .modal-foot');
   if (!p) {
-    const c = camadasDoMes(currentKey()), tem = c.s.renda > 0 && c.livre >= 0;
+    const c = camadasDoMes(currentKey()), tem = c.renda > 0 && c.livre >= 0;
     corpo.innerHTML = `<div class="comeco"><div class="comeco-obra">${obraSVG(4)}</div><h3>${tem ? `Neste mês sobram ${money(c.livre)}` : 'Tudo pronto'}</h3><p class="hint" style="text-align:center;font-size:17px">Agora veja onde fica cada coisa.</p></div>`;
     pe.innerHTML = '<button type="button" class="btn btn-ghost" data-close>Agora não</button><button type="button" class="btn btn-primary" data-act="passeio">Ver</button>';
     pe.querySelector('.btn-primary').focus();
@@ -155,7 +162,7 @@ const PASSEIO = [
   { sel: '[data-tour="recebi"]', t: 'Entrou dinheiro?', p: 'Salário, freela, Pix: é aqui.' },
   { sel: '[data-tour="fatura"]', t: 'A fatura do cartão', p: 'Escolha o PDF, veja para onde foi o dinheiro e onde segurar no mês que vem.' },
   { sel: '[data-tour="agenda"]', t: 'Seu dia', p: () => (temModulo('rotina') ? 'Contas a pagar, tarefas e hábitos. Toque em outro dia para planejar.' : 'As contas a pagar e o que você gastou em cada dia.') },
-  { sel: '[data-tour="menu"]', t: 'O resto fica aqui', p: () => (temModulo('rotina') ? 'Onde gastei, limites, metas, tarefas e hábitos.' : 'Onde gastei, limites e metas.') }
+  { sel: '[data-tour="menu"]', t: 'O resto fica aqui', p: () => (temModulo('rotina') ? 'Cartões, contas de todo mês, mês que vem, limites, cofrinhos, tarefas e hábitos.' : 'Cartões, contas de todo mês, mês que vem, limites e cofrinhos.') }
 ];
 let guia = null;
 const visivel = (sel) => $$(sel).find((x) => x.getClientRects().length);
@@ -220,8 +227,12 @@ const COMO = [
   ['Ler a fatura do cartão', 'file', 'home', PASSEIO[3]],
   ['Ver para onde foi o dinheiro', 'raiox', 'raiox', { sel: '.abre, .empty', t: 'Para onde foi', p: 'Do maior para o menor. Toque em um nome para ver cada compra.' }],
   ['Segurar no mês que vem', 'shield', 'raiox', { sel: '.chamada, .empty', t: 'Onde segurar', p: 'Escolha quanto cortar em cada coisa e veja se fecha no verde.' }],
-  ['Pagar uma conta fixa', 'check', 'budget', { sel: '#content .tarefa, [data-act="add-cat"]', t: 'Contas fixas', p: 'Pagou, marque o quadradinho. O gasto entra sozinho.' }],
-  ['Juntar para uma meta', 'target', 'goals', { sel: '.meta, .empty', t: 'Metas', p: 'Diga quanto custa e até quando. Toque em Guardar quando separar o dinheiro.' }],
+  ['Ver a fatura do cartão', 'cartao', 'cartoes', { sel: '.cartao, .empty', t: 'Seus cartões', p: 'Diga o dia que fecha e o que vence. Cada compra cai na fatura certa.' }],
+  ['Comprar parcelado', 'coins', 'cartoes', { sel: '[data-act="compra-nova"], .empty', t: 'Compra parcelada', p: 'Escolha o cartão e toque em Parcelado. As parcelas vão para as próximas faturas.' }],
+  ['Marcar uma conta como paga', 'check', 'todomes', { sel: '#content .tarefa, .empty', t: 'Todo mês', p: 'Pagou, marque o quadradinho. O gasto entra sozinho.' }],
+  ['Saber quanto sobra no mês que vem', 'calendar', 'proximo', { sel: '.sobra, .empty', t: 'Mês que vem', p: 'O que entra menos as faturas e as contas de todo mês.' }],
+  ['Guardar em um cofrinho', 'coins', 'goals', { sel: '.cofres, .empty', t: 'Cofrinhos', p: 'Só nome e saldo. Toque em Guardar quando separar o dinheiro.' }],
+  ['Juntar para uma meta', 'target', 'goals', { sel: '.meta, [data-act="add-goal"]', t: 'Metas', p: 'Diga quanto custa e até quando. Toque em Guardar quando separar o dinheiro.' }],
   ['Pôr uma tarefa', 'tarefas', 'home', { sel: '.ag-nova', t: 'Nova tarefa', p: 'Escolha o dia na agenda e escreva aqui.' }, true],
   ['Marcar um hábito', 'tijolos', 'habitos', { sel: '.habito, .empty', t: 'Hábitos', p: 'Fez no dia, toque no bloco e ele enche.' }, true]
 ];

@@ -38,6 +38,20 @@ function dadosDemo() {
   // Alguns dias marcados como "não gastei nada", para a sequência aparecer
   const comGasto = new Set(Object.values(d.db).flat().flatMap((c) => c.transactions.map((t) => t.date)));
   for (let i = 1; i <= 9; i++) { const x = somaDias(hoje, -i); if (!comGasto.has(x)) d.diario.push(x); }
+  // Cartão, compra em 10 vezes, contas de todo mês e um cofrinho
+  const fecha = 20, vence = 28, cartao = { id: 'ctdemo1', nome: 'Cartão roxo', tipo: 'cartao', limite: 2500, fecha, vence, desde: diaHoje >= fecha ? shiftKey(k0, 1) : k0 };
+  d.contas = [{ id: 'ctdemo0', nome: 'Conta do banco', tipo: 'conta', saldoIni: 640 }, cartao, { id: 'ctdemo2', nome: 'Viagem para a praia', tipo: 'invest', saldoIni: 300 }];
+  [1, 0].forEach((i) => (d.db[shiftKey(k0, -i)] || []).forEach((c) => { if (['Restaurantes e delivery', 'Compras'].includes(c.cat)) c.transactions.forEach((t) => { t.conta = cartao.id; }); }));
+  const k1 = shiftKey(k0, -2), parcelada = (cid, desc, total, n, dd, cat, tipo) => {
+    d.compras.push({ id: cid, desc, total, n, conta: cartao.id, cat, tipo, data: `${k1}-${dd}`, primeira: `${k1}-${dd}`, fora: [] });
+  };
+  d.compras = []; parcelada('cpdemo1', 'Celular', 1290, 10, '12', 'Compras', 'D'); parcelada('cpdemo2', 'Curso de desenho', 360, 6, '08', 'Cursos', 'N');
+  d.recorrentes = [
+    { id: 'rcdemo1', kind: 'in', desc: 'Salário', val: 2900, cat: 'Salário', dia: 5, util: true, ini: k0, pulos: [] },
+    { id: 'rcdemo2', kind: 'out', desc: 'Spotify', val: 21.9, cat: 'Assinaturas', tipo: 'D', conta: cartao.id, dia: 15, ini: k0, pulos: [] },
+    { id: 'rcdemo3', kind: 'out', desc: 'Academia', val: 89.9, cat: 'Saúde', tipo: 'N', conta: '', dia: Math.min(diaHoje + 2, 28), ini: k0, pulos: [] }
+  ];
+  d.transf = [[-40, 150], [-9, 80]].map(([n, v]) => ({ id: id++, date: somaDias(hoje, n), de: 'ctdemo0', para: 'ctdemo2', val: v, desc: '', cof: true }));
   const prazo = shiftKey(k0, 8);
   d.objetivos = [
     { id: id++, nome: 'Reserva de emergência', total: 3000, tenho: 1350, prio: 'Alta', status: 'Nao comprado', meses: [], pagamentos: {}, aportes: {}, prazo },
@@ -67,6 +81,7 @@ function abrirDemo(nova) {
   const pref = { marca: data.prefs.marca, visual: data.prefs.visual };
   data = nova ? emptyData() : normalizeData(dadosDemo());
   Object.assign(data.prefs, pref);
+  lancarParcelas();
   _memory = null; _extIndex = null;
   $('#demoTroca').textContent = nova ? 'Ver o exemplo cheio' : 'Ver como começa';
   go('home');
@@ -84,6 +99,7 @@ function iniciarDemo() {
   const entrar = $('a', faixa);
   if (entrar) entrar.href = location.pathname + (Marca.daUrl ? '?marca=' + Marca.daUrl : '');
   data = normalizeData(dadosDemo());
+  lancarParcelas();
   ui.month = currentKey();
   showScreen('app');
   setSync('ok', 'Exemplo');

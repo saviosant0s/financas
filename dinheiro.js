@@ -21,28 +21,27 @@ function diasAnotados() {
 /* ─── O mês em camadas ─────────────────────────────────────────────── */
 function camadasDoMes(k) {
   const s = stats(k), f = monthForecast(k);
-  const aPagar = f ? round2(f.fixas + f.parcelas) : 0;
-  const fixasPagas = round2(sum(cats(k).filter((c) => c.fixa && c.tipo !== 'P' && !isNeutral(c.tipo)), txTotal));
-  const guardado = s.byTipo.P;
-  const dia = round2(s.spent - fixasPagas - guardado);
-  const fixas = round2(fixasPagas + aPagar);
-  return { s, aPagar, fixas, guardado, dia, livre: round2(s.renda - fixas - dia - guardado) };
+  const aPagar = f ? round2(f.fixas + f.recs + f.parcelas) : 0, deRec = idsDeRec(k);
+  const fixasPagas = round2(sum(cats(k).filter((c) => c.tipo !== 'P' && !isNeutral(c.tipo)), (c) => (c.fixa ? txTotal(c) : deRec.size ? sum(c.transactions.filter((t) => deRec.has(t.id)), (t) => t.val) : 0)));
+  const dia = round2(s.spent - fixasPagas - s.byTipo.P);
+  const fixas = round2(fixasPagas + aPagar), guardado = round2(s.byTipo.P + guardadoNoMes(k)), renda = rendaDe(k);
+  return { s, renda, aPagar, fixas, guardado, dia, livre: round2(renda - fixas - dia - guardado) };
 }
 function muroHTML(c) {
   const camada = (cls, act, nome, val) => `<button class="camada ${cls}" data-act="${act}" style="--peso:${Math.max(val, 1).toFixed(0)}"><span>${nome}</span><b>${money(val)}</b></button>`;
   const l = [];
-  if (c.s.renda > 0 && c.livre < 0) l.push(camada('passou', 'ver-plano', 'Passou', -c.livre));
+  if (c.renda > 0 && c.livre < 0) l.push(camada('passou', 'ver-plano', 'Passou', -c.livre));
   else if (c.livre > 0) l.push(camada('l4', 'go-budget', 'Sobra', c.livre));
   if (c.guardado > 0) l.push(camada('l3', 'go-goals', 'Guardado', c.guardado));
   if (c.dia > 0) l.push(camada('l2', 'go-raiox', 'Dia a dia', c.dia));
-  if (c.fixas > 0) l.push(camada('l1', 'go-budget', 'Contas fixas', c.fixas));
+  if (c.fixas > 0) l.push(camada('l1', 'go-todomes', 'Contas fixas', c.fixas));
   return l.length ? `<div class="muro">${l.join('')}</div>` : '';
 }
 /** A conta do mês: o que entrou e em que camadas foi parar. */
 function openMes() {
   const k = ui.month, c = camadasDoMes(k);
   openModal({ id: 'mes', title: `A conta de ${esc(monthName(k).toLowerCase())}`, width: 440,
-    body: `<button class="linha" data-act="open-income"><span class="nome">Entrou</span><span class="val forte">${money(c.s.renda)}</span>${icon('chev-r', 'i-sm')}</button>
+    body: `<button class="linha" data-act="open-income"><span class="nome">Entrou</span><span class="val forte">${money(c.s.renda)}</span>${icon('chev-r', 'i-sm')}</button>${c.renda > c.s.renda ? `<button class="linha previsto" data-act="go-todomes"><span class="nome">Ainda vai entrar</span><span class="val">${money(c.renda - c.s.renda)}</span>${icon('chev-r', 'i-sm')}</button>` : ''}
       ${muroHTML(c) || '<p class="hint" style="padding:16px 0">Ainda não saiu nada neste mês.</p>'}
       ${c.aPagar ? `<p class="hint" style="margin-top:12px">Nas contas fixas, ${money(c.aPagar)} ainda vão sair.</p>` : ''}` });
 }
@@ -63,17 +62,17 @@ function diaVence(c, k) {
 function contasFixas(k) {
   const previa = !cats(k).length && k > currentKey(), de = previa ? findSourceMonth(k) || k : k;
   return cats(de).filter((c) => c.fixa && c.tipo !== 'P' && !isNeutral(c.tipo)).map((c) => {
-    const pago = previa ? 0 : txTotal(c), dia = diaVence(c, k);
+    const s = fixaSemRecs(c, k, previa ? 0 : txTotal(c));
+    if (!s) return null;
+    const { pago, plan } = s, dia = diaVence(c, k);
     return {
-      id: c.id, cat: c.cat, k, previa, pago, dia, plan: c.plan,
-      ok: !previa && (c.done || (c.plan != null ? pago >= c.plan - 0.004 : pago > 0)),
-      falta: c.plan != null ? Math.max(round2(c.plan - pago), 0) : 0,
+      id: c.id, cat: c.cat, k, previa, pago, dia, plan,
+      ok: !previa && (c.done || (plan != null ? pago >= plan - 0.004 : pago > 0)),
+      falta: plan != null ? Math.max(round2(plan - pago), 0) : 0,
       vence: dia ? `${k}-${pad2(Math.min(dia, daysInKey(k)))}` : ''
     };
-  });
+  }).filter(Boolean);
 }
-/** Contas que venceram no fim do mês passado e ninguém marcou: continuam aparecendo por 15 dias. */
-const atrasadasDeAntes = () => contasFixas(shiftKey(currentKey(), -1)).filter((f) => !f.ok && f.plan != null && f.vence && f.vence >= somaDias(todayISO(), -15));
 function contaFixaHTML(f, extra = '') {
   return `<div class="tarefa ${f.ok ? 'feita' : ''}"><button class="quadro" data-act="conta-pagar" data-id="${f.id}" data-k="${f.k}" aria-pressed="${f.ok}" ${f.previa ? 'disabled' : ''} aria-label="${f.ok ? 'Desmarcar' : 'Marcar como paga'}: ${esc(f.cat)}"><i>${icon('check')}</i></button>
     <button class="txt" ${f.previa ? 'disabled' : f.k !== ui.month ? `data-act="ag-dia" data-d="${f.vence}"` : `data-act="cat-tx" data-id="${f.id}"`}>${esc(f.cat)}</button>
@@ -91,11 +90,11 @@ function pagarConta(id, dia, k = ui.month) {
     return;
   }
   if (c.plan == null) { openCatModal(id); return; }
-  const falta = round2(c.plan - txTotal(c)), h = todayISO(), noMes = isISO(dia) && dia.slice(0, 7) === k && dia <= h;
+  const falta = f ? f.falta : round2(c.plan - txTotal(c)), h = todayISO(), noMes = isISO(dia) && dia.slice(0, 7) === k && dia <= h;
   if (falta > 0) c.transactions.push({ id: newId(), desc: c.cat, val: falta, date: noMes ? dia : k !== currentKey() && f && f.vence ? f.vence : defaultDateFor(k), pg: true });
   c.done = true;
   save(); renderAll();
-  undoToast(`${c.cat} paga: ${fmt(c.plan)}`, snap);
+  undoToast(`${c.cat} paga: ${fmt(f ? f.plan : c.plan)}`, snap);
 }
 
 /* ─── Categorias mais usadas no dia a dia ──────────────────────────── */
@@ -184,14 +183,15 @@ const CORTES = [0, 10, 20, 30, 50];
 let cortes = null;      // { para: mês, base: mês olhado, pct: { categoria: % } }
 /** Quanto a categoria costuma custar: o maior entre o mês olhado e a média dos 3 anteriores. */
 function custoNormal(nome, k) {
-  const ant = [1, 2, 3].map((i) => shiftKey(k, -i)).filter((m) => cats(m).length).map((m) => { const c = findCatByName(m, nome); return c ? txTotal(c) : 0; });
+  const ant = [1, 2, 3].map((i) => shiftKey(k, -i)).filter((m) => cats(m).length).map((m) => { const c = findCatByName(m, nome); return c ? gastoSolto(c, m) : 0; });
   const c = findCatByName(k, nome);
-  return round2(Math.max(c ? txTotal(c) : 0, ant.length ? sum(ant) / ant.length : 0));
+  return round2(Math.max(c ? gastoSolto(c, k) : 0, ant.length ? sum(ant) / ant.length : 0));
 }
 function planoDados(k) {
   const base = k >= currentKey() ? currentKey() : k, para = shiftKey(base, 1);
-  const renda = incomeTotal(para) || incomeTotal(base) || (lastIncomeMonth(base) ? incomeTotal(lastIncomeMonth(base)) : 0);
-  const fixas = round2(sum(cats(base).filter((c) => c.fixa && c.tipo !== 'P' && !isNeutral(c.tipo)), (c) => Math.max(c.plan || 0, txTotal(c))));
+  const renda = rendaDe(para) || rendaDe(base) || (lastIncomeMonth(base) ? incomeTotal(lastIncomeMonth(base)) : 0);
+  const fixas = round2(sum(cats(base).filter((c) => c.fixa && c.tipo !== 'P' && !isNeutral(c.tipo)), (c) => { const s = fixaSemRecs(c, base); return s ? Math.max(s.plan || 0, s.pago) : 0; })
+    + sum(ocorrencias(para).filter((o) => !o.pulo && o.r.kind === 'out' && !isNeutral(o.r.tipo)), (o) => o.r.val) + sum(parcelasFuturas().filter((p) => p.k === para && !isNeutral(p.x.tipo)), (p) => p.val));
   const vistos = new Set(), vari = [];
   [base, shiftKey(base, -1), shiftKey(base, -2)].forEach((m) => cats(m).forEach((c) => {
     if (c.fixa || c.tipo === 'P' || isNeutral(c.tipo) || vistos.has(norm(c.cat))) return;
@@ -409,7 +409,7 @@ function lerFatura(linhas) {
   const extrato = letras || negs > out.length / 2 || (negs > 0 && /\bextrato\b/.test(txt) && !/fatura/.test(txt));
   out.forEach((i) => {
     const entrou = letras && i.marca ? i.marca === 'c' : extrato ? i.sinal > 0 : i.sinal < 0;
-    if (entrou) { i.kind = 'in'; if (!extrato) i.cat = 'Reembolso'; }
+    if (entrou) { i.kind = 'in'; if (!extrato) i.cat = 'Reembolso'; } else if (v && !extrato) i.fat = `${vAno}-${pad2(vMes)}`;      // o PDF diz de que fatura é
     delete i.sinal; delete i.marca;
   });
   return out;

@@ -24,7 +24,7 @@ function paredeHTML(fracao) {
 function sobraHTML(k) {
   const c = camadasDoMes(k), s = c.s, atual = k === currentKey(), mes = esc(monthName(k).toLowerCase());
   const num = (v) => `<span class="num" style="--n:${fmt(v).length}">${money(v)}</span>`;
-  if (!s.renda) {
+  if (!c.renda) {
     const antes = lastIncomeMonth(k), saiu = c.fixas + c.dia;
     return `<section class="sobra" data-tour="sobra"><span class="lbl">Quanto entra em ${mes}?</span>
       ${saiu ? `<span class="sub">Já ${k > currentKey() ? 'previstos' : 'saíram'}: ${money(saiu)}</span>` : ''}
@@ -35,8 +35,8 @@ function sobraHTML(k) {
       <div class="botoes"><button class="btn" data-act="ver-plano">Voltar ao verde</button></div></section>`;
   }
   const falta = daysInKey(k) - new Date().getDate() + 1;
-  const sub = atual && falta > 1 && c.livre > 0 ? `<span class="sub">${money(c.livre / falta)} por dia</span>` : '';
-  return `<button class="sobra" data-act="ver-mes" data-tour="sobra"><span class="lbl">${c.livre < 0 ? (k > currentKey() ? 'Vai passar' : 'Passou') : atual ? 'Sobra' : k > currentKey() ? 'Deve sobrar' : 'Sobrou'} em ${mes}${icon('chev-r', 'i-sm')}</span>${num(Math.abs(c.livre))}${sub}${c.livre < 0 ? '' : paredeHTML(c.livre / s.renda)}</button>`;
+  const entra = round2(c.renda - s.renda), sub = [atual && falta > 1 && c.livre > 0 ? `${money(c.livre / falta)} por dia` : '', atual && entra > 0 ? `contando ${money(entra)} que ainda ${entra === 1 ? 'entra' : 'entram'}` : ''].filter(Boolean).join(', ').replace(/^contando/, 'Contando');
+  return `<button class="sobra" data-act="ver-mes" data-tour="sobra"><span class="lbl">${c.livre < 0 ? (k > currentKey() ? 'Vai passar' : 'Passou') : atual ? 'Sobra' : k > currentKey() ? 'Deve sobrar' : 'Sobrou'} em ${mes}${icon('chev-r', 'i-sm')}</span>${num(Math.abs(c.livre))}${sub ? `<span class="sub">${sub}</span>` : ''}${c.livre < 0 ? '' : paredeHTML(c.livre / c.renda)}</button>`;
 }
 /** Um aviso só, e só quando pede uma decisão. */
 function avisoHTML(k) {
@@ -47,13 +47,36 @@ function avisoHTML(k) {
   return '';
 }
 
+/** Mês que vem em uma linha: quanto sobra livre depois das faturas e das contas de todo mês. */
+function proximoLinhaHTML() {
+  if (!data.recorrentes.length && !data.compras.length && !cartoes().some(temDatas)) return '';
+  const K = shiftKey(currentKey(), 1), m = contaDoMes(K), livre = round2(m.entra - m.sai), nome = monthName(K);
+  if (!m.entra && !m.sai) return '';
+  return `<button class="linha prox" data-act="go-proximo"><span class="nome">${nome}</span><span class="val ${m.entra && livre < 0 ? 'neg' : ''}">${m.entra ? `${livre < 0 ? 'faltam' : 'livres'} ${money(Math.abs(livre))}` : `comprometido ${money(m.sai)}`}</span>${icon('chev-r', 'i-sm')}</button>`;
+}
+
 /* ─── Agenda ───────────────────────────────────────────────────────── */
+/**
+ * O que tem dia certo no mês: contas fixas, contas de todo mês e faturas. { d: dia, ate: até quando está no prazo, h: linha(atraso) }
+ * Item de cartão atrasado há mais de 45 dias fica só na tela Cartões.
+ */
+function compromissos(k, porCartao = cartoes().filter(temDatas).map((c) => faturasDo(c))) {
+  const h = todayISO(), l = contasFixas(k).filter((f) => !f.ok && f.vence && (f.plan != null || k >= currentKey())).map((f) => ({ d: f.vence, ate: f.vence, html: (x) => contaFixaHTML(f, x) }));
+  ocorrencias(k).filter(falta).forEach((o) => l.push({ d: o.date, ate: o.ate, html: (x) => recLinhaHTML(o, x) }));
+  porCartao.forEach((fats) => { const f = fats.get(k); if (f && f.falta > 0 && f.estado !== 'antiga' && f.vence >= somaDias(h, -45)) l.push({ d: f.vence, ate: f.vence, html: (x) => faturaLinhaHTML(f, x) }); });
+  return l;
+}
+/** O que passou do mês anterior e ninguém marcou: continua aparecendo por 15 dias. */
+const pendentesDeAntes = (por) => compromissos(shiftKey(currentKey(), -1), por).filter((x) => x.ate >= somaDias(todayISO(), -15));
+const faturaLinhaHTML = (f, atraso) => `<div class="tarefa"><button class="quadro" data-act="fat-pagar" data-id="${esc(f.c.id)}" data-f="${f.K}" aria-label="Pagar a fatura ${esc(f.c.nome)}"><i>${icon('check')}</i></button>
+    <button class="txt" data-act="fat-ver" data-id="${esc(f.c.id)}" data-f="${f.K}">Fatura ${esc(f.c.nome)}</button><span class="lado ${atraso ? 'atraso' : 'valor'}">${atraso ? atraso + ', ' : ''}${money(f.falta)}</span></div>`;
 /** Dias com algo para fazer: tarefa aberta ou conta a pagar. */
 function diasMarcados(meses) {
   const m = new Set(), h = todayISO();
   if (temModulo('rotina')) data.tarefas.forEach((t) => { if (!t.feita && t.data) m.add(t.data < h ? h : t.data); });
-  meses.forEach((k) => contasFixas(k).forEach((f) => { if (!f.ok && f.vence) m.add(f.vence < h && k === currentKey() ? h : f.vence); }));
-  if (atrasadasDeAntes().length) m.add(h);
+  const por = cartoes().filter(temDatas).map((c) => faturasDo(c));
+  meses.forEach((k) => compromissos(k, por).forEach((x) => { if (x.d >= h || k !== currentKey()) m.add(x.d); else m.add(h); }));
+  if (pendentesDeAntes(por).length) m.add(h);
   return m;
 }
 function agendaHTML() {
@@ -75,10 +98,10 @@ function diaHTML(d) {
   const h = todayISO(), k = d.slice(0, 7), rotina = temModulo('rotina'), sem = DIAS_LONGOS[isoToDate(d).getDay()];
   const titulo = d === h ? `Hoje, ${sem}` : `${sem[0].toUpperCase()}${sem.slice(1)}, dia ${+d.slice(8)}`;
   // Conta atrasada e tarefa atrasada aparecem em hoje, com o dia em que eram
-  const contas = contasFixas(k).filter((f) => !f.ok && f.vence && (f.vence === d || (d === h && f.vence < h))).concat(d === h ? atrasadasDeAntes() : []).sort((a, b) => a.vence.localeCompare(b.vence));
+  const contas = compromissos(k).filter((x) => x.d === d || (d === h && x.d < h)).concat(d === h ? pendentesDeAntes() : []).sort((a, b) => a.d.localeCompare(b.d));
   const tarefas = !rotina ? [] : data.tarefas.filter((t) => (t.feita ? t.feita === d : t.data === d || (d === h && t.data && t.data < h))).sort((a, b) => !!a.feita - !!b.feita || ordemTarefa(a, b));
-  const MAX = 5, listaC = contas.slice(0, MAX).map((f) => contaFixaHTML(f, f.vence < d ? (f.k === k ? `dia ${+f.vence.slice(8)}` : fmtDateShort(f.vence)) : '')).join('');
-  const maisC = contas.length > MAX ? `<button class="link-btn" data-act="go-budget">Mais ${contas.length - MAX} contas</button>` : '';
+  const MAX = 5, listaC = contas.slice(0, MAX).map((x) => x.html(x.ate < h && x.d < d ? (x.d.slice(0, 7) === k ? `dia ${+x.d.slice(8)}` : fmtDateShort(x.d)) : '')).join('');
+  const maisC = contas.length > MAX ? `<button class="link-btn" data-act="go-todomes">Mais ${contas.length - MAX}</button>` : '';
   const nova = rotina ? `<form class="ag-nova" data-form="tarefa-dia" autocomplete="off"><span class="mais-i" aria-hidden="true">${icon('plus')}</span><input name="txt" maxlength="200" placeholder="Nova tarefa" aria-label="Nova tarefa para este dia" enterkeyhint="done"><button class="btn btn-primary btn-sm" type="submit">Pôr</button></form>` : '';
   const habs = rotina && d <= h && data.habitos.length ? `<div class="ag-bloco"><div class="section-label">Hábitos</div><div class="habs">${data.habitos.map((x) => habHTML(x, d)).join('')}</div></div>` : '';
   return `<div class="ag-dia"><h2>${titulo}</h2>${listaC}${maisC}${tarefas.map((t) => tarefaHTML(t)).join('')}${nova}${habs}${dinheiroDoDiaHTML(d)}</div>`;
@@ -112,6 +135,7 @@ function viewHome() {
       ${sobraHTML(k)}
       <div class="acoes">${acao('gastei', 'Gastei', 'menos')}${acao('recebi', 'Recebi', 'plus')}${acao('fatura', 'Fatura', 'file')}</div>
       ${passoHTML() || avisoHTML(k)}
+      ${k === currentKey() ? proximoLinhaHTML() : ''}
       ${r.lista.length ? `<section class="so-largo section"><div class="card-head" style="margin:0"><div class="section-title">Onde gastei</div><button class="link-btn" data-act="go-raiox">Ver tudo</button></div>${r.lista.slice(0, 5).map((e) => lugarHTML(e, r.lista[0].val)).join('')}</section>` : ''}
     </div>${agendaHTML()}</div>`;
 }
@@ -119,7 +143,7 @@ function viewHome() {
 /* ─── Botão de + ───────────────────────────────────────────────────── */
 function maisMenuHTML() {
   const it = (act, l, ic) => `<button class="menu-item" data-act="${act}">${icon(ic)}${l}</button>`;
-  return it('gastei', 'Gastei', 'menos') + it('recebi', 'Recebi', 'plus') + it('fatura', 'Fatura do cartão', 'file') + (temModulo('rotina') ? it('nova-tarefa', 'Tarefa', 'tarefas') : '') + it('add-goal', 'Meta', 'target');
+  return it('gastei', 'Gastei', 'menos') + it('recebi', 'Recebi', 'plus') + it('fatura', 'Fatura do cartão', 'file') + it('rec-nova', 'Todo mês', 'repeat') + (temModulo('rotina') ? it('nova-tarefa', 'Tarefa', 'tarefas') : '') + it('go-goals', 'Guardar', 'coins');
 }
 
 /* ─── Ligações com a página ────────────────────────────────────────── */

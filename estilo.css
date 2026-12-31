@@ -195,7 +195,7 @@ button.linha:hover .nome, a.linha:hover .nome, .linha[role="button"]:hover .nome
 .abre .num { font-size: 40px; font-weight: 700; line-height: 1.1; letter-spacing: -.02em; }
 .abre .bar { margin-top: 12px; }
 .duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.duo > * { background: var(--surface); border-radius: var(--r-lg); padding: 14px 16px; text-align: left; display: block; }
+.duo > * { background: var(--surface); border-radius: var(--r-lg); padding: 14px 16px; text-align: left; display: flex; flex-direction: column; justify-content: flex-start; align-items: stretch; }
 .duo > * > span { font-size: 15px; color: var(--text-3); display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .duo b { display: block; font-size: 23px; font-weight: 700; letter-spacing: -.01em; margin-top: 2px; overflow-wrap: anywhere; }
 .duo.tres { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -244,6 +244,49 @@ button.linha-bloco:hover, .duo button:hover { background: var(--surface-3); }
 .acoes button:active { transform: translateY(2px); }
 .acoes button:first-child { background: var(--ac); color: var(--on-accent); }
 .acoes button:first-child:hover { background: var(--accent-2); }
+
+.acoes.duas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.acoes.duas button { min-height: 54px; }
+
+/* Cartão: a placa com a fatura aberta. Os tijolos cheios são o limite que ainda está livre */
+.cartao { display: block; padding: 10px 20px 18px; background: var(--h); color: var(--on-h); border-radius: var(--r-lg);
+  --text: var(--on-h); --text-2: var(--on-h); --text-3: var(--on-h); --accent: var(--on-h); --pos: var(--on-h); --neg: var(--on-h); }
+.cartao-cab { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; font-size: 19px; }
+.cartao-cab b { min-width: 0; overflow-wrap: anywhere; }
+.cartao-cab .icon-btn { margin-right: -11px; color: inherit; background: none; }
+.cartao-fat { display: block; width: 100%; text-align: left; }
+.cartao .lbl { display: flex; align-items: center; gap: 4px; font-size: 17px; }
+.cartao .num { display: block; font-size: min(46px, 12.5vw); font-weight: 700; line-height: 1.1; letter-spacing: -.03em; }
+.cartao .sub { display: block; font-size: 16px; margin-top: 2px; }
+.cartao .btn { margin-top: 14px; background: var(--on-h); color: var(--h); }
+[data-theme="dark"] .cartao .btn { color: #1b0b12; }
+.cartao-pe { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; margin-top: 8px; font-size: 15px; }
+
+/* O que ainda não aconteceu: contorno tracejado, nunca cheio */
+.previstos { margin-top: 12px; border: 2px dashed var(--border-2); border-radius: var(--r-lg); padding: 0 14px; }
+.previstos > summary { display: flex; align-items: center; gap: 10px; min-height: 50px; font-size: 16px; font-weight: 600; }
+.previstos > summary span { flex: 1; }
+.previstos > summary b { font-weight: 500; color: var(--text-3); }
+.previstos > summary .i { color: var(--text-3); transition: transform .2s var(--ease); }
+.previstos[open] > summary .i { transform: rotate(180deg); }
+.previstos .linha:last-child, .previstos .tarefa:last-child { border-bottom: 0; }
+.linha.previsto .nome, .linha.previsto .val { color: var(--text-2); }
+.linha.previsto .nome::before { content: ''; display: inline-block; width: 9px; height: 9px; margin-right: 9px; border-radius: 3px; border: 2px dashed var(--text-3); vertical-align: 1px; }
+.linha.previsto .nome small { padding-left: 18px; }
+.realizado { margin: 24px 0 2px; }
+.previsto-cab { margin: 20px 0 0; }
+.duo small { display: block; margin-top: 3px; font-size: 14px; color: var(--text-3); }
+.tarefa .txt small { display: block; font-size: 14px; color: var(--text-3); }
+.tarefa .lado.pos { color: var(--pos); }
+.linha.total { border-top: 2px solid var(--border-2); border-bottom: 0; }
+.linha.total .nome { font-weight: 600; }
+.linha.prox { margin-top: 8px; padding: 8px 16px; border: 0; border-radius: var(--r); background: var(--surface); }
+.ir-todo-mes { margin-top: 24px; border-top: 1px solid var(--border); }
+.cofre-nome { text-align: left; min-height: 44px; }
+.section-head + .link-btn { margin-top: 4px; }
+section > .link-btn + .link-btn { margin-left: 18px; }
+[data-pagamento] { margin: -4px 0 14px; }
+[data-pagamento] .hint { margin-top: 10px; font-size: 15px; }
 
 /* Agenda: semana no celular, mês inteiro no computador ou ao tocar no nome do mês */
 .agenda { margin-top: 30px; min-width: 0; }
