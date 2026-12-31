@@ -93,8 +93,9 @@
       slogan: 'Pegando a visão nas camadas do seu dinheiro',
       chamada: 'Seu dinheiro, camada por camada.',
       visual: 'castelo',
-      liberado: false,              // false = gráficos anuais, exportação e metas ilimitadas são Premium
-      premium: true,                // mostra a oferta do Premium
+      // Premium desligado por enquanto: tudo liberado e sem oferta. Para voltar a cobrar: liberado: false, premium: true
+      liberado: true,               // false = gráficos anuais, exportação e metas ilimitadas são Premium
+      premium: false,               // true = mostra a oferta do Premium
       apoio: true,                  // mostra o Pix de apoio
       modulos: { rotina: true, regra: true }
     },

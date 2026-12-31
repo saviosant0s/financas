@@ -993,6 +993,8 @@ async function initialSync() {
       if (legacy) { save({ immediate: true }); toast('Seus dados foram atualizados para o novo formato (com anos).', 'info'); }
       else { saveLocal(); setSync('ok', 'Sincronizado'); }
     }
+    // Conta criada mas ainda vazia vale como nova: fica com a marca do link por onde entrou
+    if (Marca.daUrl && !data.prefs.marca && !hasAnyData(data)) { data.prefs.marca = Marca.daUrl; save({ immediate: true }); }
   } else {
     data = localMine || emptyData();
     if (!localMine) data.prefs.marca = marca().id;           // conta nova: fica com a marca do link por onde entrou
